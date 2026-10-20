@@ -1,6 +1,6 @@
 ---
 name: workbuddy-daily-credits
-version: 8.0.0
+version: 8.1.0
 description: 自动领取 WorkBuddy 桌面客户端（Buddy加油站）的每日 100 通用积分，并做双证复核。This skill should be used when the user wants to install this skill and enable daily auto-claim / 安装这个 skill 并每天自动领积分 / claim WorkBuddy daily credits / 每日积分 / 签到 / Buddy加油站 / 领取积分, or set up an unattended daily claim task, or diagnose why a previous claim failed. 安装本 skill 时必须同时创建每日常规自动化任务（见第〇节）。覆盖 Windows 桌面客户端的窗口定位、DPI 适配、账户菜单→Buddy加油站面板导航、三态判定与自愈重试。
 agent_created: true
 ---
@@ -240,7 +240,7 @@ python <skill目录>/scripts/t2_check.py
 
 ## 三、客户端 UI 结构（**先读这一节**，否则会误解脚本行为）
 
-实测（客户端 5.7.7，截图 + OCR 双重验证）确认的积分入口结构：
+实测（客户端 5.7.7，截图 + OCR 双重验证；v8.1 起叠加活动列表层）确认的积分入口结构：
 
 ```
 侧栏底部：  ...空间(19) / <任务项> / 「<用户名>」  [🔔] [💬]      ← 没有任何积分卡片
@@ -250,12 +250,22 @@ python <skill目录>/scripts/t2_check.py
                       去邀约 / 成长计划
                       设置 / 外观 / 记忆与进化 / 意见反馈 / 检查更新 / 退出登录
                     ↓ 点击「Buddy加油站」
+活动列表弹窗（v8.1 新增，覆盖在侧栏下半部；4~5 个滚动条目）：
+                      ……（签到 / 成长任务 / 等若干活动）
+                      **领取积分**   ← 点击它才进入真正的积分面板
+                      ……（其余活动条目）
+                    ↓ 点击「领取积分」
 积分面板（覆盖在侧栏下半部）：
                       Buddy应用 / 100 / 每日可领通用积分
                       已领N天 / 累计领取N分            ← T2 证据
                       Buddy加油站·N期   N/N结束
                       [立即领取]  或  [今日已领] [体验Buddy应用]
 ```
+
+> ⚠️ **v8.1 客户端改版提示**：部分新版客户端在「Buddy加油站」与「积分面板」之间插入了
+> 上述「活动列表」层，入口文案为「领取积分」。旧版客户端仍直接出面板。
+> 脚本用 `enter_claim_panel()` 自适应两种形态：直接命中面板锚点就跳过列表层，
+> 否则在列表滚动条目里找「领取积分」并点击进入面板。列表内若已是「今日已领」态则直接判已领。
 
 ⚠️ **三处常见误解（都已被实测推翻，请勿沿用）**：
 

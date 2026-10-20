@@ -409,6 +409,15 @@ KEY_CLAIM = "立即领取"
 KEY_DONES = ("今日已领", "今日已领取", "今日已签到", "已签到", "已领取")
 KEY_STREAKS = ("连续登录", "已连登")
 
+# ═══ v8.1 新增：Buddy加油站 弹出「活动列表」后的入口项 ═══
+# 2026-10-20 客户端改版：点「Buddy加油站」后**不再直接打开积分面板**，
+# 而是弹出一个含 4~5 个滚动条目的「活动列表」，其中**一条**文案为「领取积分」。
+# 点击该条目才真正进入积分面板（含「立即领取」/「今日已领」与 T2 证据）。
+KEY_LIST_CLAIM = ("领取积分",)
+# 列表内若已领，文案会变为已领态（而非「领取积分」）→ 直接判今日已领
+KEY_LIST_DONES = KEY_DONES + ("领取成功", "领取完成", "已领取奖励")
+LIST_DONE_MARKERS = ("领取成功", "领取完成")
+
 # 2026-10-08 实测：客户端「新版本就绪 / 更新日志 / 重启升级」更新提示条固定贴在
 # 侧栏最底部（会盖住账户行），该区域 OCR 会吐出「立即领取」等假阳性文本
 # （窗口相对 y≈1030，而卡片真按钮在 y≈939）→ best_hit 选中错坐标、连点无效。
@@ -1420,7 +1429,9 @@ def open_gas_panel(hwnd):
            **Buddy加油站**（每日领积分）   ← 入口，菜品第一项
            去邀约 / 成长计划
            设置 / 外观 / 记忆与进化 / 意见反馈 / 检查更新 / 退出登录
-      ③ 点「Buddy加油站」→ 打开完整积分面板（含 T2 证据）。
+      ③ 点「Buddy加油站」→ 打开「活动列表」弹窗（v8.1 起：含 4~5 个滚动条目，
+         其中一条为「领取积分」）；点击该条目才进入真正的积分面板（含 T2 证据）。
+         旧版客户端可能仍直接打开面板——enter_claim_panel 会自适应两种形态。
 
     ⚠ 账户菜单是 **toggle**：已展开时再点账户行会收起。故先检测菜单是否已开。
     ⚠ 菜单展开判据必须用**菜单专属**项：「积分余额」「购买积分」「去邀约」
@@ -1476,6 +1487,95 @@ def open_gas_panel(hwnd):
     hits2, pil2, rect2, _ = read_sidebar(hwnd)
     return hits2, pil2, rect2
 
+
+
+def read_for_list(hwnd):
+    """列表弹窗 OCR：先侧栏区域，未命中领取关键词则整窗兜底（弹窗可能落在中部弹层）。
+
+    返回 (hits, pil, rect)。列表层文案锚点（「领取积分」/ 已领态）可能不在侧栏窄带里，
+    故侧栏未命中时整窗 OCR 兜底，确保不漏找。
+    """
+    hits, pil, rect, _ = read_sidebar(hwnd)
+    if best_hit(hits, KEY_LIST_CLAIM + KEY_LIST_DONES, 0.5):
+        return hits, pil, rect
+    p2, r2 = capture(hwnd)
+    full = ocr_pil(p2, r2[0], r2[1])
+    return full, p2, r2
+
+
+def enter_claim_panel(hwnd, opened, max_list_scrolls=5):
+    """opened = open_gas_panel 的返回值（已点完「Buddy加油站」）。
+
+    ═══ v8.1 适配（2026-10-20，客户端改版）═══
+    新版客户端点「Buddy加油站」后**不再直接打开积分面板**，而是弹出一个含 4~5 个
+    滚动条目的「活动列表」弹窗，其中**一条**是「领取积分」。本函数负责：
+
+      ① 若已是积分面板（panel_region 命中）→ 直接返回 opened（兼容旧版 / 未改版机器）；
+      ② 否则视为列表弹窗：在 4~5 条滚动项里找「领取积分」
+         （必要时向下滚动重试），点中后等积分面板打开 → 返回面板 (hits,pil,rect)；
+      ③ 列表内若已是已领态（「今日已领 / 已领取」等）→ 返回字符串 'ALREADY_DONE'；
+      ④ 点「领取积分」后若弹窗直接消失并出现「领取成功 / 今日已领」toast
+         → 视为已领取，返回 'ALREADY_DONE'（兼容「点即领」无中间面板的形态）；
+      ⑤ 全未命中 / 点不开 → 返回 None（交由上层回退完整流程）。
+
+    不论列表弹窗落在侧栏还是中部弹层，OCR 都先侧栏、未命中再整窗兜底；
+    滚动前把鼠标移到弹窗区，确保滚轮作用在弹窗而非主对话区。
+    """
+    hits, pil, rect = opened
+
+    # ① 已是面板：直接走原逻辑（旧版客户端 / 某些页面是直接面板）
+    if panel_region(hits, rect) is not None:
+        log("[list] 直接处在积分面板（无列表层）→ 跳过列表导航")
+        return opened
+
+    l, t, r, b = rect
+    # 滚动锚点：弹窗大概率在侧栏一带，移到侧栏竖向中部，滚轮才作用于弹窗而非主对话区
+    move_to(l + int(sidebar_w(rect) * 0.5), t + int((b - t) * 0.5), duration=0.1)
+
+    def find_in_list():
+        h, p, rc = read_for_list(hwnd)
+        claim = best_hit(h, KEY_LIST_CLAIM, 0.5)
+        if claim:
+            return "claim", claim, h, p, rc
+        done_hit, _kw = best_hit_any(h, KEY_LIST_DONES, 0.5)
+        if done_hit:
+            return "done", done_hit, h, p, rc
+        return None, None, h, p, rc
+
+    for attempt in range(1, max_list_scrolls + 2):
+        state, hit, h, p, rc = find_in_list()
+        if state == "claim":
+            log(f"[list] 命中「领取积分」({hit[0]},{hit[1]}) s={hit[2]:.2f} → 点击进入面板")
+            click(hit[0], hit[1], "enter-claim")
+            time.sleep(3.5)
+            # 读面板：优先 panel_region 判定（可能客户端慢，读两次）
+            h2, p2, rc2, _ = read_sidebar(hwnd)
+            if panel_region(h2, rc2) is not None:
+                log("[list] 面板已打开 → 进入领取判定")
+                return h2, p2, rc2
+            time.sleep(2.0)
+            h3, p3, rc3, _ = read_sidebar(hwnd)
+            if panel_region(h3, rc3) is not None:
+                return h3, p3, rc3
+            # 面板未开：可能是「点即领」形态（无中间面板）→ 整窗找已领/toast
+            p_full, rc_full = capture(hwnd)
+            full = ocr_pil(p_full, rc_full[0], rc_full[1])
+            done_hit, _kw = best_hit_any(full, LIST_DONE_MARKERS + KEY_DONES, 0.5)
+            if done_hit:
+                log(f"[list] 点击「领取积分」后整窗命中「{_kw}」→ 视为已领取")
+                return "ALREADY_DONE"
+            log("[list] 点击「领取积分」后面板未出现，继续在列表内查找/滚动")
+            # 不 return，继续滚动（可能点偏或动画慢，再给机会）
+        elif state == "done":
+            log("[list] 列表内已是「今日已领/已领取」状态 → 今日已领")
+            return "ALREADY_DONE"
+        # 未命中 → 向下滚动找更多条目
+        log(f"[list] 第 {attempt} 次在列表视图未定位到领取项，向下滚动")
+        scroll(-1)
+        time.sleep(1.3)
+
+    log("[list] 多次滚动仍未在列表内找到「领取积分」→ 列表导航失败")
+    return None
 
 
 def close_gas_panel(hwnd):
@@ -1564,15 +1664,23 @@ def claim_on_panel(hwnd, opened, max_clicks=2):
 
 
 def try_claim_via_panel(hwnd, max_clicks=2):
-    """面板路径领取（完整流程）：账户菜单 → Buddy加油站 → 点「立即领取」→ 强校验。
+    """面板路径领取（完整流程）：账户菜单 → Buddy加油站 → (v8.1 列表层) → 点「立即领取」→ 强校验。
 
+    v8.1：点「Buddy加油站」后若进入「活动列表」弹窗，由 enter_claim_panel 先在其中
+    找到并点击「领取积分」条目，再进入真正的积分面板判定。旧版直接出面板时该函数自动跳过列表层。
     返回 'SUCCESS' / 'ALREADY_DONE' / None。这是完整流程的主路径；
     快路径（fast_claim）是它的"跳过定位"版本。
     """
     opened = open_gas_panel(hwnd)
     if not opened:
         return None
-    return claim_on_panel(hwnd, opened, max_clicks)
+    entered = enter_claim_panel(hwnd, opened, max_list_scrolls=5)
+    if entered == "ALREADY_DONE":
+        log("[panel] 列表层已判定今日已领 → S2")
+        return "ALREADY_DONE"
+    if not entered:
+        return None
+    return claim_on_panel(hwnd, entered, max_clicks)
 
 
 def fast_claim(hwnd, rect, cache):
@@ -1628,14 +1736,20 @@ def fast_claim(hwnd, rect, cache):
     click(gas[0], gas[1], "gas-entry(fast)")
     time.sleep(3.2)
 
-    # ④ 校验面板开了 → 交给共用的判定逻辑（铁律 1）—— 窄条 OCR ~1.4s
+    # ④ 校验列表/面板已开 → 交给共用的判定逻辑（铁律 1）
+    #    v8.1：点「Buddy加油站」后可能是「活动列表」弹窗，由 enter_claim_panel 处理
+    #    （在其中找「领取积分」→ 进入面板；或直接判已领）。它自带面板/列表双重 OCR 校验。
+    #    先做一次窄条读作为初值（enter_claim_panel 内部会按需重读侧栏/整窗，故这里只作入口）。
     hits2, pil2, rect3 = read_narrow(hwnd, acc[1], up=int((b - t) * 0.22))
-    if panel_region(hits2, rect3) is None:
-        drop_fastpath("点加油站后未出现积分面板锚点")
+    entered = enter_claim_panel(hwnd, (hits2, pil2, rect3), max_list_scrolls=5)
+    if entered == "ALREADY_DONE":
+        res = "ALREADY_DONE"
+    elif not entered:
+        drop_fastpath("点加油站后未进入积分面板/列表")
         return None
-    log("[fast] ✓ 积分面板已打开，进入与完整流程相同的判定")
-
-    res = claim_on_panel(hwnd, (hits2, pil2, rect3), max_clicks=2)
+    else:
+        log("[fast] ✓ 积分面板已打开，进入与完整流程相同的判定")
+        res = claim_on_panel(hwnd, entered, max_clicks=2)
     if res is None:
         # 面板开了但判定异常：多为 UI 改版或动画异常 → 标记失效但不当场删除
         drop_fastpath("面板已开但判定为 S3")
@@ -1773,7 +1887,7 @@ def reset_ui_state(hwnd, tries=2):
 
 def main():
     log("=" * 60)
-    log("WorkBuddy 每日积分 - GUI 自动化 v8.0 (Windows系统OCR + 快路径缓存 + 区域OCR + 账户菜单主路径)")
+    log("WorkBuddy 每日积分 - GUI 自动化 v8.1 (Windows系统OCR + 快路径缓存 + 区域OCR + 账户菜单主路径 + v8.1 活动列表层适配)")
     log(f"DPI 模式: {DPI_MODE}")
     # OCR 环境校验放启动时：要起一次 PS 子进程（~1.5s），
     # 若嵌在快路径的「点面板→等锚点」时序里会吃掉等待窗口、造成假性失效。
@@ -1840,8 +1954,9 @@ def main():
     #        「套餐/积分余额 … 升级套餐」「Buddy加油站 每日领积分」
     #        「去邀约」「成长计划」「设置」「外观」「记忆与进化」「意见反馈」
     #        「检查更新」「退出登录」
-    #   ③ 点菜单里的「Buddy加油站」→ 打开完整积分面板（含「立即领取」/「今日已领」
-    #       与 T2 证据「已领 N 天 / 累计领取 N 分」）。
+    #   ③ 点菜单里的「Buddy加油站」→ 打开「活动列表」弹窗（v8.1：4~5 个滚动条目，
+    #       其中一条为「领取积分」）；点击它才进入完整积分面板（含「立即领取」/「今日已领」
+    #       与 T2 证据「已领 N 天 / 累计领取 N 分」）。列表层由 enter_claim_panel 处理。
     #   ④ 另有一个 hover 浮层（悬停侧栏某处触发）也能显示积分摘要，但触发点不稳定，
     #       不作为主路径。
     # 故：**账户菜单路径是唯一可靠的主路径**，放在最前；卡片路径保留为兜底
