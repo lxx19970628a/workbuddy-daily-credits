@@ -514,20 +514,20 @@ def print_window(hwnd):
     w, h = r - l, b - t
     if w <= 0 or h <= 0:
         return None
-    hdc = ctypes.windll.user32.GetWindowDC(hwnd)
-    mdc = ctypes.windll.gdi32.CreateCompatibleDC(hdc)
-    bmp = ctypes.windll.gdi32.CreateCompatibleBitmap(hdc, w, h)
-    ctypes.windll.gdi32.SelectObject(mdc, bmp)
-    ok = ctypes.windll.user32.PrintWindow(hwnd, mdc, 2)
+    hdc = _u.GetWindowDC(hwnd)
+    mdc = _g.CreateCompatibleDC(hdc)
+    bmp = _g.CreateCompatibleBitmap(hdc, w, h)
+    _g.SelectObject(mdc, bmp)
+    ok = _u.PrintWindow(hwnd, mdc, 2)
     bi = _BMIH()
     bi.biSize = ctypes.sizeof(_BMIH)
-    bi.biWidth, bi.biHeight = w, -h        # 负高 = 自顶向下
+    bi.biWidth, bi.biHeight = w, -h
     bi.biPlanes, bi.biBitCount, bi.biCompression = 1, 32, 0
     buf = ctypes.create_string_buffer(w * h * 4)
-    ctypes.windll.gdi32.GetDIBits(mdc, bmp, 0, h, buf, ctypes.byref(bi), 0)
-    ctypes.windll.gdi32.DeleteObject(bmp)
-    ctypes.windll.gdi32.DeleteDC(mdc)
-    ctypes.windll.user32.ReleaseDC(hwnd, hdc)
+    _g.GetDIBits(mdc, bmp, 0, h, buf, ctypes.byref(bi), 0)
+    _g.DeleteObject(bmp)
+    _g.DeleteDC(mdc)
+    _u.ReleaseDC(hwnd, hdc)
     if not ok:
         return None
     return Image.frombytes("RGBA", (w, h), buf).convert("RGB"), (l, t, r, b)
@@ -537,6 +537,24 @@ def virtual_screen():
     return (win32api.GetSystemMetrics(76), win32api.GetSystemMetrics(77),
             win32api.GetSystemMetrics(76) + win32api.GetSystemMetrics(78),
             win32api.GetSystemMetrics(77) + win32api.GetSystemMetrics(79))
+
+
+# GDI/User 句柄是无符号 32 位：不声明 argtypes/restype 时按 c_int 转，
+# 句柄高位为 1 会 OverflowError（2026-10-21 实撞）→ 一次性声明为 c_void_p。
+_g, _u = ctypes.windll.gdi32, ctypes.windll.user32
+_g.CreateCompatibleDC.restype = ctypes.c_void_p
+_g.CreateCompatibleBitmap.restype = ctypes.c_void_p
+_g.SelectObject.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+_g.BitBlt.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                      ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_uint)
+_g.GetDIBits.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_int,
+                         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint)
+_g.DeleteObject.argtypes = (ctypes.c_void_p,)
+_g.DeleteDC.argtypes = (ctypes.c_void_p,)
+_u.GetWindowDC.restype = ctypes.c_void_p
+_u.GetDC.restype = ctypes.c_void_p
+_u.PrintWindow.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint)
+_u.ReleaseDC.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
 
 
 def _grab_screen_gdi(l, t, r, b):
@@ -995,9 +1013,62 @@ def panel_state(hwnd, preloaded=None):
     return None, None
 
 
+def _uia_open_gas(hwnd):
+    """UIA 主定位：账户行 → Buddy加油站（真实文本+精确矩形，免疫 OCR 形近字）。
+
+    成功填 _LAST_NAV 并返回 True；UIA 不可用/链路失败返回 False（调用方落回 OCR 逻辑）。
+    """
+    try:
+        import uia_nav
+    except ImportError:
+        log("[uia] uiautomation 未安装 → 走 OCR")
+        return False
+    win = uia_nav.ensure_tree()
+    if win is None:
+        log("[uia] 无障碍树不可用 → 走 OCR")
+        return False
+    pil, rect = capture(hwnd)
+    l, t, r, b = rect
+    W, H = r - l, b - t
+    x_cap = l + int(W * 0.26)
+    press_esc()
+    time.sleep(1.0)
+    acc = uia_nav.find_retry(("",), types=("MenuItemControl", "ButtonControl"),
+                             priority="MenuItemControl",
+                             x_max=x_cap, y_min=b - int(H * 0.12), max_w=340, limit=5)
+    if not acc:
+        log("[uia] 未找到账户行元素")
+        return False
+    an, acc_el, ax, ay = acc[0]
+    how = uia_nav.invoke(acc_el)
+    if how is None:
+        log("[uia] 账户行所有 pattern 均不可用")
+        return False
+    log(f"[uia] 账户行「{an}」invoke={how}")
+    time.sleep(2.5)
+    gas = uia_nav.find_retry(("加油站",), x_max=x_cap, y_max=ay - 10, max_w=340, limit=5)
+    if not gas:
+        log("[uia] 菜单中未找到「Buddy加油站」元素")
+        return False
+    gn, gas_el, gx, gy = gas[0]
+    how2 = uia_nav.invoke(gas_el)
+    if how2 is None:
+        log("[uia] 加油站所有 pattern 均不可用")
+        return False
+    log(f"[uia] 「{gn}」invoke={how2}")
+    time.sleep(4.0)
+    _LAST_NAV["acc"] = (ax, ay)
+    _LAST_NAV["gas"] = (gx, gy)
+    return True
+
+
 def open_gas_panel(hwnd):
-    """经「账户行 → 账户菜单 → Buddy加油站」打开积分面板。"""
+    """经「账户行 → 账户菜单 → Buddy加油站」打开积分面板/活动列表。"""
     MENU_ONLY = ("积分余额", "购买积分", "去邀约", "成长计划", "记忆与进化", "退出登录")
+
+    if _uia_open_gas(hwnd):
+        hits2, pil2, rect2, _ = read_sidebar(hwnd)
+        return hits2, pil2, rect2
 
     hits, pil, rect, _ = read_sidebar(hwnd)
     menu_open = bool(best_hit(hits, MENU_ONLY, 0.5))
