@@ -1,6 +1,6 @@
 ---
 name: workbuddy-daily-credits
-version: 8.1.0
+version: 8.1.1
 description: 自动领取 WorkBuddy 桌面客户端（Buddy加油站）的每日 100 通用积分，并做双证复核。This skill should be used when the user wants to install this skill and enable daily auto-claim / 安装这个 skill 并每天自动领积分 / claim WorkBuddy daily credits / 每日积分 / 签到 / Buddy加油站 / 领取积分, or set up an unattended daily claim task, or diagnose why a previous claim failed. 安装本 skill 时必须同时创建每日常规自动化任务（见第〇节）。覆盖 Windows 桌面客户端的窗口定位、DPI 适配、账户菜单→Buddy加油站面板导航、三态判定与自愈重试。
 agent_created: true
 ---
@@ -266,6 +266,20 @@ python <skill目录>/scripts/t2_check.py
 > 上述「活动列表」层，入口文案为「领取积分」。旧版客户端仍直接出面板。
 > 脚本用 `enter_claim_panel()` 自适应两种形态：直接命中面板锚点就跳过列表层，
 > 否则在列表滚动条目里找「领取积分」并点击进入面板。列表内若已是「今日已领」态则直接判已领。
+
+> ⚠️ **v8.1.1 实测补丁（2026-10-21，真实跑通后固化）**：
+> 1. **OCR 三大惯犯**（Windows 系统 OCR 对带图标小文本的正常误差，代码必须容错）：
+>    「Buddy加油站」→「@」ddy加油站」（图标吃字）、「立即领取」→「豆即领取」（豆子图标）、
+>    「每」→「莓」。对策：入口匹配放宽为「加油站」子串、领取按钮匹配用 `KEY_CLAIMS`
+>    （含「即领取」）、`_CONFUSABLE` 加 莓→每。
+> 2. **领取后形态变了**：新版点「立即领取」后卡片**整体从列表消失**（下一张卡补位），
+>    不是变「今日已领」。`claim_on_panel` 增加"卡片消失=SUCCESS"分支
+>    （要求弹窗仍开、其他卡片可见，防弹窗被误关造成假成功）。
+> 3. **几何分界**：领取卡片按钮 x≈322、聊天区文本 x≥661 → `panel_region` 锚点与按钮
+>    搜索都限定左列（侧栏宽+250），聊天区的同名文本天然排除。
+> 4. **旧 T2 已不存在**：新版领取卡片没有「已领N天/累计领取N分」。
+>    数值复核改用 `scripts/balance_check.py`（读账户菜单「积分余额」，领取前后应 +100；
+>    数字 OCR 偶发糊读，脚本内置重试 3 次）。
 
 ⚠️ **三处常见误解（都已被实测推翻，请勿沿用）**：
 

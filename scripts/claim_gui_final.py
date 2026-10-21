@@ -406,6 +406,9 @@ def _ocr_hits(data, ox=0, oy=0):
     return hits
 
 KEY_CLAIM = "立即领取"
+# v8.1.1 实测：领取按钮左侧有豆子图标，OCR 常把「立即领取」读成「豆即领取」
+# → 匹配一律用 KEY_CLAIMS（「即领取」同时命中两种读法）；KEY_CLAIM 仅作日志/点击标签。
+KEY_CLAIMS = ("立即领取", "即领取")
 KEY_DONES = ("今日已领", "今日已领取", "今日已签到", "已签到", "已领取")
 KEY_STREAKS = ("连续登录", "已连登")
 
@@ -454,8 +457,9 @@ def card_band(hits):
 
 # OCR 常见形近字混淆：2026-10-01 实测「今日已领」被识别成「今日已额」，
 # 导致点击后的 S2 判定失败（这是 v7 首跑回退到路径2 的原因）。
+# 2026-10-21 实测新增：「每日可领100积分」被识别成「莓日可领100积分」（每→莓）。
 # 仅用于关键词匹配前的归一化，不影响坐标。
-_CONFUSABLE = {"额": "领"}
+_CONFUSABLE = {"额": "领", "莓": "每"}
 
 
 def norm_txt(s):
@@ -967,7 +971,7 @@ def judge(hits, tag=""):
         if len(inb) != len(hits):
             log(f"{tag}[fix] 卡片纵带 {band} 之外的 {len(hits) - len(inb)} 条命中已忽略")
         hits = inb
-    claim = best_hit(hits, (KEY_CLAIM,), 0.5)
+    claim = best_hit(hits, KEY_CLAIMS, 0.5)
     if claim:
         log(f"{tag}S1 可领取：OCR 命中「{KEY_CLAIM}」({claim[0]},{claim[1]}) s={claim[2]:.2f}")
         return "claim", claim
@@ -1368,27 +1372,29 @@ def panel_region(hits, rect):
     （实测 0.92 vs 面板按钮 0.70），若不限定区域，best_hit 会选到对话区的文字坐标，
     点击必然落空（实测两轮点击 (2850,161)/(3400,477) 全打在聊天消息上）。
 
-    稳定判据：**面板专属**元素「Buddy加油站·N期」或「每日可领通用积分」或
-    「累计领取」所在位置就是面板中心；面板必然在侧栏一侧（x 较小）。
-    返回以面板锚点为基准的矩形，供后续只在该区域内找按钮。
+    ═══ v8.1.1 几何约束（2026-10-21 实测）═══
+    sidebar_region 横向到 0.42W，读数里**混着聊天区文本**（含「Buddy加油站/每日可领/
+    立即领取」等字样——本自动化的汇报对话本身就有）。故锚点与按钮搜索都**再限定左列**：
+    left_cap = 侧栏宽 + 250（实测按钮 x≈322、聊天文本 x≥661，分界清晰）。
+    「莓日可领」由 _CONFUSABLE(莓→每) 归一化后命中「每日可领」锚点。
     """
+    l, tp, r, b = rect
+    W = r - l
+    left_cap = l + min(sidebar_w(rect) + 250, int(W * 0.30))
     anchors = []
     for h in hits:
-        t = h[3] or ""
+        if h[0] > left_cap:
+            continue
+        t = norm_txt(h[3] or "")
+        # 锚点文案：新版「每日可领100积分」/旧版「每日可领通用积分」→ 统一「每日可领」
         if ("Buddy加油站" in t and ("期" in t or "结束" in t)) \
-           or "每日可领通用积分" in t or "累计领取" in t:
+           or "每日可领" in t or "累计领取" in t:
             anchors.append(h)
     if not anchors:
         return None
-    l, tp, r, b = rect
-    W = r - l
-    H = b - tp
     ys = [a[1] for a in anchors]
-    xs = [a[0] for a in anchors]
     y0, y1 = min(ys) - 170, max(ys) + 130     # 上方含「Buddy应用/100」，下方含按钮行
-    x0 = l
-    x1 = l + min(sidebar_w(rect) + 520, int(W * 0.42))   # 面板横向不超出侧栏一带
-    return (x0, max(tp, y0), min(x1, r), min(b, y1))
+    return (l, max(tp, y0), min(left_cap, r), min(b, y1))
 
 
 def panel_state(hwnd, preloaded=None):
@@ -1409,7 +1415,7 @@ def panel_state(hwnd, preloaded=None):
         return None, None
     inside = [h for h in hits if in_box(h, reg)]
     log(f"[panel] 面板区域 {reg}，区域内命中 {len(inside)} 条")
-    hit = best_hit(inside, (KEY_CLAIM,), 0.5)
+    hit = best_hit(inside, KEY_CLAIMS, 0.5)
     if hit:
         return "claim", hit
     hit, kw = best_hit_any(inside, KEY_DONES, 0.5)
@@ -1468,7 +1474,11 @@ def open_gas_panel(hwnd):
         acc = find_account_hit(hits, rect)
 
     # 菜单里找「Buddy加油站」入口；排除侧栏卡片标题「Buddy加油站·N期」这类纯文字
-    cands = [h for h in hits if "Buddy加油站" in norm_txt(h[3] or "")]
+    # ⚠ v8.1.1：菜单项前缀图标会让 OCR 吃掉 "Bu"（实测「Buddy加油站」→「@」ddy加油站」），
+    #   全匹配必然落空 → 放宽为「加油站」子串；"期/结束" 排除面板标题（侧栏 OCR 读不到聊天区，
+    #   不存在聊天文本假阳性）。
+    cands = [h for h in hits if ("Buddy加油站" in norm_txt(h[3] or ""))
+             or ("加油站" in norm_txt(h[3] or ""))]
     cands = [h for h in cands if "期" not in (h[3] or "") and "结束" not in (h[3] or "")]
     if not cands:
         log("[menu] 账户菜单中未找到「Buddy加油站」入口")
@@ -1490,17 +1500,17 @@ def open_gas_panel(hwnd):
 
 
 def read_for_list(hwnd):
-    """列表弹窗 OCR：先侧栏区域，未命中领取关键词则整窗兜底（弹窗可能落在中部弹层）。
+    """列表弹窗 OCR：**只读侧栏区域**。
 
-    返回 (hits, pil, rect)。列表层文案锚点（「领取积分」/ 已领态）可能不在侧栏窄带里，
-    故侧栏未命中时整窗 OCR 兜底，确保不漏找。
+    v8.1.1 修正：曾做「整窗兜底」，但实测主对话区可能正显示含「领取积分」的
+    对话文本（本自动化自己的历史汇报就有），整窗搜索会点到聊天上 → 砍掉。
+    列表弹窗与账户菜单/旧积分面板同源，都锚定在侧栏；侧栏 OCR 实测可覆盖
+    （本次菜单项「检查更新@109,818」等全部清晰读出）。若未来弹窗真移出侧栏，
+    由失败证据（截图+日志）驱动再扩区域。
+    返回 (hits, pil, rect)。
     """
     hits, pil, rect, _ = read_sidebar(hwnd)
-    if best_hit(hits, KEY_LIST_CLAIM + KEY_LIST_DONES, 0.5):
-        return hits, pil, rect
-    p2, r2 = capture(hwnd)
-    full = ocr_pil(p2, r2[0], r2[1])
-    return full, p2, r2
+    return hits, pil, rect
 
 
 def enter_claim_panel(hwnd, opened, max_list_scrolls=5):
@@ -1534,16 +1544,25 @@ def enter_claim_panel(hwnd, opened, max_list_scrolls=5):
 
     def find_in_list():
         h, p, rc = read_for_list(hwnd)
-        claim = best_hit(h, KEY_LIST_CLAIM, 0.5)
-        if claim:
-            return "claim", claim, h, p, rc
+        # 优先 1：领取按钮已在视口（领取卡片按钮「立即领取」，OCR 常读成「豆即领取」）
+        #   → 视口即面板，直接交给 claim_on_panel 做同一套 T1/T2 判定，不要滚动！
+        btn = best_hit(h, KEY_CLAIMS, 0.5)
+        if btn:
+            return "claim_btn", btn, h, p, rc
         done_hit, _kw = best_hit_any(h, KEY_LIST_DONES, 0.5)
         if done_hit:
             return "done", done_hit, h, p, rc
+        # 兜底：列表条目文案「领取积分」（兼容按钮非直读的 UI 变体）
+        entry = best_hit(h, KEY_LIST_CLAIM, 0.5)
+        if entry:
+            return "claim", entry, h, p, rc
         return None, None, h, p, rc
 
     for attempt in range(1, max_list_scrolls + 2):
         state, hit, h, p, rc = find_in_list()
+        if state == "claim_btn":
+            log(f"[list] 领取按钮已在视口「{hit[3]}」({hit[0]},{hit[1]}) → 交给面板判定")
+            return h, p, rc
         if state == "claim":
             log(f"[list] 命中「领取积分」({hit[0]},{hit[1]}) s={hit[2]:.2f} → 点击进入面板")
             click(hit[0], hit[1], "enter-claim")
@@ -1557,12 +1576,12 @@ def enter_claim_panel(hwnd, opened, max_list_scrolls=5):
             h3, p3, rc3, _ = read_sidebar(hwnd)
             if panel_region(h3, rc3) is not None:
                 return h3, p3, rc3
-            # 面板未开：可能是「点即领」形态（无中间面板）→ 整窗找已领/toast
-            p_full, rc_full = capture(hwnd)
-            full = ocr_pil(p_full, rc_full[0], rc_full[1])
-            done_hit, _kw = best_hit_any(full, LIST_DONE_MARKERS + KEY_DONES, 0.5)
+            # 面板未开：可能是「点即领」形态（无中间面板）→ 在**侧栏读数**里找已领/toast
+            # ⚠ v8.1.1：不做整窗搜索——聊天区文本可能含「今日已领」等字样（历史汇报），
+            #   整窗会假判 ALREADY_DONE。只认侧栏区域读数。
+            done_hit, _kw = best_hit_any(h3, LIST_DONE_MARKERS + KEY_DONES, 0.5)
             if done_hit:
-                log(f"[list] 点击「领取积分」后整窗命中「{_kw}」→ 视为已领取")
+                log(f"[list] 点击「领取积分」后侧栏命中「{_kw}」→ 视为已领取")
                 return "ALREADY_DONE"
             log("[list] 点击「领取积分」后面板未出现，继续在列表内查找/滚动")
             # 不 return，继续滚动（可能点偏或动画慢，再给机会）
@@ -1603,7 +1622,7 @@ def claim_on_panel(hwnd, opened, max_clicks=2):
         log("[panel] 未找到面板锚点 → S3（面板未正常打开）")
         return None
     inside = [h for h in hits if in_box(h, reg0)]
-    hit_claim = best_hit(inside, (KEY_CLAIM,), 0.5)
+    hit_claim = best_hit(inside, KEY_CLAIMS, 0.5)
     hit_done, _kw = best_hit_any(inside, KEY_DONES, 0.5)
     d0, p0 = parse_t2(hits, reg0)
     log(f"[panel-pre] T2 基线: 已领={d0}天 累计={p0}分  "
@@ -1653,6 +1672,31 @@ def claim_on_panel(hwnd, opened, max_clicks=2):
                 log(f"T2 证据：累计 {p0} → {p1} 分 (+100)")
             log("CLAIM_STATUS=SUCCESS")
             return "SUCCESS"
+
+        # ═══ v8.1.1 新 UI 验证分支：领取卡片「整体消失」═══
+        # 实测（2026-10-21）：新版客户端点「立即领取」后，领取卡片被**直接从列表消费移除**
+        # （下一张卡「积分包购买/做任务」补位），并非变「今日已领」→ panel_state 返回 None。
+        # 判据（防假成功）：post 左列**既无**领取按钮**也无**「每日可领/累计领取」锚点，
+        # 且弹窗仍开着（能看到其他卡片的文案）。弹窗整个关掉 → 不算，继续重试/如实报败。
+        if act2 is None:
+            _l2, _t2, _r2, _b2 = rect2
+            cap2 = _l2 + min(sidebar_w(rect2) + 250, int((_r2 - _l2) * 0.30))
+            left2 = [h for h in hits2 if h[0] <= cap2]
+            post_btn = best_hit(left2, KEY_CLAIMS, 0.5)
+            post_card = any(("每日可领" in norm_txt(h[3])) or ("累计领取" in norm_txt(h[3]))
+                            for h in left2)
+            popup_alive = any(k in norm_txt(h[3]) for h in left2
+                              for k in ("积分包", "做任务", "连登"))
+            if not post_btn and not post_card and popup_alive:
+                pil2.save(OUTPUT_RESULT)
+                log("T1 证据(面板/v8.1)：立即领取 → 点击后领取卡片整体消失"
+                    "（弹窗仍开、其他卡片可见）")
+                log("CLAIM_STATUS=SUCCESS")
+                return "SUCCESS"
+            log(f"[WARN] 面板第 {i} 次点击后左列状态 btn={bool(post_btn)} "
+                f"card={post_card} popup={popup_alive} → 重试")
+            time.sleep(2.0)
+            continue
         if act2 == "claim":
             log(f"[WARN] 面板第 {i} 次点击后仍是 S1 → 判为假成功，重试")
             time.sleep(2.0)
@@ -1997,10 +2041,10 @@ def main():
     hits_txt = " | ".join(h[3] for h in allhits)
     log(f"[路径3] 整屏 OCR ({len(allhits)}): {hits_txt}")
     allhits = sanitize_hits(allhits)
-    claim = best_hit(allhits, (KEY_CLAIM,), 0.6)
+    claim = best_hit(allhits, KEY_CLAIMS, 0.6)
     band = card_band(allhits)
     if claim and band and not (band[0] <= claim[1] <= band[1]):
-        c2 = best_hit([h for h in allhits if band[0] <= h[1] <= band[1]], (KEY_CLAIM,), 0.6)
+        c2 = best_hit([h for h in allhits if band[0] <= h[1] <= band[1]], KEY_CLAIMS, 0.6)
         if c2:
             log(f"[路径3][fix] 忽略卡片带外候选 ({claim[0]},{claim[1]})，改用卡片内 ({c2[0]},{c2[1]})")
             claim = c2
