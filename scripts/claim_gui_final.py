@@ -1,4 +1,4 @@
-"""WorkBuddy 每日积分自动领取 v8.1.1（UI 结构与 OCR 对策见 SKILL.md）。"""
+"""WorkBuddy 每日积分自动领取 v8.3.0（UI 结构与 OCR 对策见 SKILL.md）。"""
 import ctypes
 
 def _set_dpi_aware():
@@ -267,7 +267,13 @@ def card_h(rect):
 
 
 def log(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    try:
+        with open(RUN_LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
 
 
 def find_window():
@@ -306,6 +312,128 @@ def find_window():
     return vis + hid
 
 
+def session_locked():
+    """会话是否锁屏。锁屏时 SendInput 的点击进不了应用（落在锁屏窗口上），
+    而 PrintWindow 走窗口消息仍然正常 —— 于是表现为「OCR 读得到、点不动」，
+    探针像素差恒为 0。这是夜间定时任务的典型死锁，必须在动手前就识别出来。"""
+    u = ctypes.windll.user32
+    fg = u.GetForegroundWindow()
+    if not fg:
+        return False
+    buf = ctypes.create_unicode_buffer(256)
+    u.GetWindowTextW(fg, buf, 256)
+    return "Lock Screen" in (buf.value or "") or "锁屏" in (buf.value or "")
+
+
+def _desktop_name(h):
+    """取桌面/窗口站的名字。UOI_NAME = 2。"""
+    u = ctypes.windll.user32
+    buf = ctypes.create_unicode_buffer(256)
+    need = ctypes.c_ulong()
+    if not h:
+        return None
+    if u.GetUserObjectInformationW(h, 2, buf, 512, ctypes.byref(need)):
+        return buf.value
+    return None
+
+
+def _probe_input_injection():
+    """功能法实测：本进程能否把键盘输入真正投递到一个真实应用。
+
+    做法：开一个记事本 →聚焦 → 用 SendInput 敲2 个字符 →
+    **用 PrintWindow 抓它自己**（不受遮挡影响，这点至关重要）→ 比对像素差。
+
+    ⚠️ 绝不能用「屏幕区域截图」来判断（2026-10-23 实踩）：
+    自动化子进程自己所在的 cmd 控制台窗口常常正好盖在目标区域上，
+    控制台内容变化（命令回显/滚动）会产生几千点的像素差，
+    让人误判为「输入成功」。实测就因此得到过 INPUT WORKS 的假阳性，
+    而同一时刻 PrintWindow 证据显示记事本光标仍停在第1 行第1 列。
+
+    返回 (ok: bool, detail: str)
+    """
+    import subprocess
+
+    try:
+        subprocess.Popen(["notepad.exe"])
+    except Exception as e:
+        return True, f"无法启动记事本做实测({e})，跳过检测"   # 检测不了就别拦
+
+    time.sleep(3.0)
+    u = ctypes.windll.user32
+    fg = u.GetForegroundWindow()
+    if not fg:
+        return False, "记事本启动后没有前台窗口"
+
+    try:
+        got = print_window(fg)
+        if not got:
+            return True, "PrintWindow 抓不到记事本，跳过检测"
+        before = got[0] if isinstance(got, tuple) else got
+        for ch in "ZQ":
+            _key_event_input(ord(ch))
+            time.sleep(0.15)
+        time.sleep(2.0)
+        got2 = print_window(fg)
+        if not got2:
+            return True, "PrintWindow 抓不到记事本，跳过检测"
+        after = got2[0] if isinstance(got2, tuple) else got2
+        if before.size != after.size:
+            return True, "两次抓图尺寸不同，跳过检测"
+        ba = before.convert("L")
+        aa = after.convert("L")
+        diff = int(sum(abs(p - q) for p, q in zip(ba.getdata(), aa.getdata())))
+    except Exception as e:
+        return True, f"实测过程异常({e})，跳过检测"
+    finally:
+        try:
+            subprocess.run(["taskkill", "/IM", "notepad.exe", "/F"],
+                           capture_output=True, timeout=10)
+        except Exception:
+            pass
+
+    if diff <= 3000:
+        return False, f"记事本实测无响应（PrintWindow 像素差={diff}，阈值 3000）"
+    return True, f"记事本实测有响应（像素差={diff}）"
+
+
+def input_injectable():
+    """本进程能否注入键鼠输入（功能法实测）。
+
+    自动化子进程跑在**非交互桌面**上时，SendInput 会「返回 1 但事件被丢弃」——
+    SendInput / SetCursorPos / SetForegroundWindow 全部正常返回，
+    可任何应用（连记事本）都收不到输入。这与锁屏是两回事：
+    锁屏时 fg 是 Lock Screen，这里 fg 是真实应用。
+
+    ⚠️ 判据演进史（都是实测踩出来的，别退回旧写法）：
+    1. 最早比桌面**句柄** `inp != cur` —— **恒为假阳性**。
+       `OpenInputDesktop()` 每次调用都新建句柄，即使指向同一个桌面，
+       句柄值也必然不同（实测 Default 桌面：412 vs 492，名字都是 `Default`）。
+       结果脚本在注入完全正常时也会秒退报 NO_INPUT_DESKTOP。
+    2. 改比桌面**名字** —— 修掉了上面的假阳性，但仍只是**必要条件**，
+       名字一致不代表输入真的投递得进去。
+    3. 现在改为**功能法实测**（见 _probe_input_injection）：开记事本、真敲键盘、
+       用 PrintWindow 抓它自己看像素差。这是唯一可信的判据。
+       名字比对只作为快速前置，失败才落到功能实测。
+    """
+    u = ctypes.windll.user32
+    k = ctypes.windll.kernel32
+    try:
+        cur = _desktop_name(u.GetThreadDesktop(k.GetCurrentThreadId()))
+        inp = _desktop_name(u.OpenInputDesktop(0, False, 0x0001))
+        if inp and cur and inp != cur:
+            log(f"[guard] 桌面名不一致 thread={cur!r} input={inp!r} → 非交互桌面")
+            return False
+        log(f"[guard] 桌面名一致 ({cur!r}) → 进一步做输入功能实测")
+    except Exception as e:
+        log(f"[guard] 桌面比对异常({e}) → 直接做功能实测")
+
+    ok, detail = _probe_input_injection()
+    log(f"[guard] 输入功能实测：{detail}")
+    if not ok:
+        log("[guard] 实测确认输入无法送达任何应用 → 判定非交互桌面")
+    return ok
+
+
 def activate(hwnd):
     """恢复+置前。置前失败也返回当前是否前台（PrintWindow 不依赖前台）。"""
     u = ctypes.windll.user32
@@ -328,12 +456,17 @@ def activate(hwnd):
     _l, _t, _r, _b = win32gui.GetWindowRect(hwnd)
     if _l <= -32000 or _t <= -32000:
         log(f"[activate] 警告：还原后矩形仍为哨兵 {(_l,_t,_r,_b)}（窗口仍最小化/不可用）")
-    if not (win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE) & win32con.WS_MAXIMIZE):
+    # v8.2:不再强制 SW_MAXIMIZE。在高DPI 多屏环境下，最大化会让Electron 渲染表面
+    # 与窗口矩形失同步，PrintWindow 会返回脏帧（内容只占左上角），导致探针像素差恒为 0
+    # 并把所有 OCR 坐标算错。这里统一恢复成固定尺寸的非最大化窗口，几何才可靠。
+    if win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE) & win32con.WS_MAXIMIZE:
         try:
-            win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
+            u.ShowWindowAsync(hwnd, win32con.SW_SHOWNORMAL)
+            time.sleep(1.0)
+            u.SetWindowPos(hwnd, 0, 60, 40, 1700, 1000, 0x0004)  # SWP_NOZORDER
+            time.sleep(1.5)
         except Exception:
             pass
-        time.sleep(0.4)
     u.AllowSetForegroundWindow(-1)
     win32api.keybd_event(0, 0, 0, 0)
     for _ in range(8):
@@ -543,7 +676,9 @@ def virtual_screen():
 # 句柄高位为 1 会 OverflowError（2026-10-21 实撞）→ 一次性声明为 c_void_p。
 _g, _u = ctypes.windll.gdi32, ctypes.windll.user32
 _g.CreateCompatibleDC.restype = ctypes.c_void_p
+_g.CreateCompatibleDC.argtypes = (ctypes.c_void_p,)
 _g.CreateCompatibleBitmap.restype = ctypes.c_void_p
+_g.CreateCompatibleBitmap.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_int)
 _g.SelectObject.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
 _g.BitBlt.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                       ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_uint)
@@ -1083,11 +1218,20 @@ def open_gas_panel(hwnd):
             log("[menu] 未识别到侧栏底部账户行 → 放弃菜单路径")
             return None
         log(f"[menu] 点击账户行 ({acc[0]},{acc[1]}) 「{acc[3]}」")
-        click(acc[0], acc[1], "account")
-        time.sleep(2.6)
-        hits, pil, rect, _ = read_sidebar(hwnd)
-        if not best_hit(hits, MENU_ONLY, 0.5):
-            log("[menu] 点击后仍未出现账户菜单（可能被 Esc 收起或点击落空）")
+        # v8.2:账户行靠近窗口底边，OCR 给的 y 常落在行底/边界上导致点空。
+        # 先点上移 8px 的位置，并在菜单未弹出时换一次落点重试。
+        for attempt, dy in enumerate((-8, -20)):
+            if attempt:
+                press_esc()
+                time.sleep(0.8)
+            click(acc[0], acc[1] + dy, f"account#{attempt + 1}")
+            time.sleep(2.6)
+            hits, pil, rect, _ = read_sidebar(hwnd)
+            if best_hit(hits, MENU_ONLY, 0.5):
+                acc = (acc[0], acc[1] + dy)
+                break
+        else:
+            log("[menu] 点击后仍未出现账户菜单（两次落点均未命中账户行）")
             return None
     else:
         log("[menu] 账户菜单已是展开态，直接使用")
@@ -1444,6 +1588,33 @@ def main():
         return False, "NO_WINDOW"
     hwnd, title = wins[0]
     log(f"窗口: {title}  hwnd={hwnd}")
+
+    # 锁屏前置检查：锁屏时点击进不了应用，继续跑只会白重启 renderer，必须立刻停。
+    if session_locked():
+        log("[FAIL] 检测到会话处于锁屏状态（前台窗口为 Windows Default Lock Screen）。")
+        log("       锁屏下 SendInput 点击无法送达 WorkBuddy，PrintWindow 却仍能取到画面，")
+        log("       表现为「OCR 正常但永远点不动」。请解锁后重跑，或把定时任务调到")
+        log("       用户在场时段（如09:05）。")
+        return False, "SESSION_LOCKED"
+
+    if not input_injectable():
+        # 2026-10-23 实测：输入注入确实不可用，但 Chromium 的 UIA 无障碍树**可用**
+        # （账户行/菜单项/卡内按钮都能 Invoke），因此不必在此直接放弃 —— 改走 UIA 通道。
+        log("[FAIL] 当前进程运行在非交互桌面，无法注入键鼠输入（SendInput 送不到任何应用）。")
+        log("       但 UIA 无障碍通道仍可用，改走路径 U（Invoke，不依赖坐标点击）。")
+        try:
+            import uia_claim_path
+            ok_u, st_u = uia_claim_path.claim_via_uia(hwnd)
+        except Exception as e:
+            log(f"[路径U] 异常: {type(e).__name__}: {e}")
+            ok_u, st_u = False, "UNKNOWN"
+        if ok_u:
+            log(f"RESULT={st_u}")
+            return True, st_u
+        log(f"[FAIL] UIA 通道亦未达成（{st_u}）")
+        log("       处置：改由用户在已解锁的交互会话中手动执行本脚本。")
+        return False, "NO_INPUT_DESKTOP"
+
     fg = activate(hwnd)
     log(f"置前: {'成功' if fg else '失败（PrintWindow 不依赖前台，继续）'}")
     time.sleep(0.6)
