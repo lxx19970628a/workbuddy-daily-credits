@@ -1,7 +1,7 @@
 ---
 name: workbuddy-daily-credits
-version: 8.3.0
-description: 自动领取 WorkBuddy 桌面客户端（Buddy加油站）的每日 100 通用积分，并做双证复核。This skill should be used when the user wants to install this skill and enable daily auto-claim / 安装这个 skill 并每天自动领积分 / claim WorkBuddy daily credits / 每日积分 / 签到 / Buddy加油站 / 领取积分, or set up an unattended daily claim task, or diagnose why a previous claim failed. 安装本 skill 时必须同时创建每日常规自动化任务（见第〇节）。覆盖 Windows 桌面客户端的窗口定位、DPI 适配、账户菜单→Buddy加油站面板导航、三态判定与自愈重试。
+version: 1.0.0
+description: 自动领取 WorkBuddy 桌面客户端（Windows / macOS）的每日 100 通用积分，并做双证复核。This skill should be used when the user wants to install this skill and enable daily auto-claim / 安装这个 skill 并每天自动领积分 / claim WorkBuddy daily credits / 每日积分 / 签到 / Buddy加油站 / Buddy Station / 领取积分, or set up an unattended daily claim task, or diagnose why a previous claim failed. 安装本 skill 时必须同时创建每日常规自动化任务（见第〇节）。Windows 与 macOS 共用 claim_core 判定词表与统一入口，各自用系统 UIA（Windows UIAutomation / macOS Accessibility）导航。历史本地迭代不计版本号。
 agent_created: true
 ---
 
@@ -60,24 +60,21 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 | `rrule` | `FREQ=DAILY;BYHOUR=9;BYMINUTE=5` |
 | `status` | `ACTIVE` |
 | `skills` | `["workbuddy-daily-credits"]` |
-| `cwds` | skill 目录绝对路径，如 `C:\Users\<用户名>\.workbuddy\skills\workbuddy-daily-credits`（让脚本产物有固定落点） |
+| `cwds` | skill 目录绝对路径（Windows `C:\Users\<用户名>\.workbuddy\skills\workbuddy-daily-credits`；macOS `~/.workbuddy/skills/workbuddy-daily-credits`），让脚本产物有固定落点 |
 | `prompt` | 见下方模板 |
 
 `prompt` 必须**自包含**（自动化运行时看不到安装时的对话）：
 
 ```
 领取 WorkBuddy 今日积分，遵循 workbuddy-daily-credits skill 执行：
-1. 确认 WorkBuddy 桌面客户端进程在运行（tasklist | grep -i workbuddy）；若不在，尝试启动并最多等 10 分钟。
-2. 检查依赖：python -c "import win32gui,PIL; print('OK')"；缺哪个就 python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple <包名>，不要新建 venv，不要装 venv。
-   （OCR 用 Windows 系统自带引擎，零额外依赖。）
-3. 运行 skill 目录下的 scripts/claim_gui_final.py（Windows 用户级 skill 目录 ~/.workbuddy/skills/workbuddy-daily-credits/scripts/），用 Read 读同目录 claim_run.log，不要看退出码。
-4. 运行 scripts/t2_check.py 取 T2 数值（形如 [T2] (天数, 分数)），与上次对比应为 +1 天 / +100 分。
-5. 结论只取 SUCCESS / ALREADY_DONE / FAILED 之一，并附证据（T2 数值、截图路径、走过的路径序号）。
-
-判定必须依据 skill 定义的 T1/T2 状态证据：「没找到『立即领取』」不等于「今日已领」，一律按 S3 处理并换路径重试。
-若最终 FAILED，不要放弃、不要让用户手动补领，按 skill 第六节诊断决策树排查后重试。
-若脚本返回 SESSION_LOCKED，说明机器处于锁屏、点击无法送达应用 —— 这是环境阻塞不是代码 bug，
-不要再重试，直接如实报告「因锁屏未能领取，建议把任务时间调到用户在场时段」。
+1. 确认 WorkBuddy 桌面客户端在运行；若不在，尝试启动并最多等 10 分钟。机器必须未锁屏。
+2. 统一入口：用 WorkBuddy 自带 Python（不要新建 venv）运行 skill 目录下的 scripts/claim.py。
+   - Windows：自动走 claim_gui_final.py，依赖 pywin32 Pillow，缺则装到该解释器的全局 site-packages；OCR 用系统自带引擎。
+   - macOS：自动走 claim_macos.py，零 pip 依赖；首次会自动用 swiftc 编译 macos_ui.swift 为本地桥接程序，通过 macOS Accessibility(UIA) 导航、Vision OCR 取证。
+3. 用 Read 读同目录 claim_run.log，不要只看退出码。结论只取 SUCCESS / ALREADY_DONE / FAILED 之一，并附证据（T1 按钮状态、T2 数值、截图路径、路径序号）。
+4. 运行 scripts/t2_check.py 复核：Windows 输出 [T2] (天数, 分数)，macOS 输出 [balance] 与 [T2] (None, 余额)；领取成功应为 +100。
+5. 「没找到立即领取 / Claim」不等于「今日已领」，一律按 S3 处理并换路径重试。若最终 FAILED，按 skill 第六节诊断决策树排查后重试。
+   脚本返回 SESSION_LOCKED 表示锁屏等环境阻塞，不要反复重试，如实报告并建议改到用户在场时段。
 ```
 
 用户给了别的时间 → 把 `BYHOUR`/`BYMINUTE` 换成那个时间。
@@ -96,7 +93,7 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 
 #### 第 3 步：一句话回报（不要长篇）
 
-> 已装好 skill，并创建了每天 09:05 的自动领取任务（可在侧边栏「自动化」里改时间或停用）。依赖只需 2 个包（约 15MB，秒级装完），OCR 直接用 Windows 系统自带引擎。首次运行约 40 秒，之后约 12 秒。注意任务只在 WorkBuddy 客户端开着时才会跑。
+> 已装好 skill，并创建了每天 09:05 的自动领取任务（可在侧边栏「自动化」里改时间或停用）。Windows 需 2 个 pip 包，macOS 零 pip 依赖、首次自动编译本地桥接程序。注意任务只在 WorkBuddy 客户端开着且未锁屏时才会跑。
 
 ### 唯一可以不建任务的情况
 
@@ -104,9 +101,17 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 
 ## 目的
 
-在**任意 Windows 机器**上，无人值守地领取 WorkBuddy 桌面客户端的每日 100 通用积分，并用状态证据（而非退出码）判定真实结果。
+在 **Windows 与 macOS** 桌面客户端上无人值守领取每日 100 通用积分，并用状态证据（而非退出码）判定真实结果。
 
 本 skill 的设计目标：用户装上后说一句「帮我领积分」就能成功 —— 不需要用户改配置、不需要知道自己机器的分辨率或缩放、不需要知道自己的用户名。
+
+### 平台与复用（重要）
+
+- 统一入口 `scripts/claim.py` 按系统分发；两个平台共用 `scripts/claim_core.py` 的判定词表与状态匹配（Windows 先判 claim，macOS 因 "Claimed today" 含 "Claim" 使用 done_first）。
+- Windows：`claim_gui_final.py`，pywin32 + UIAutomation + Windows OCR，保留原有自愈路径。
+- macOS：`claim_macos.py`，Accessibility(UIA) + Vision OCR；`macos_ui.swift` 首次运行自动编译，不入库编译产物。
+- 两端产物同名：`claim_run.log` / `claim_pre.png` / `claim_result.png` / `claim_diag.png`。
+- 版本号从 1.0.0 起算；此前本地迭代不计入版本，也不单独提交。
 
 ## 何时使用
 
@@ -531,9 +536,13 @@ python <skill目录>/scripts/t2_check.py
 
 ## 八、参考文件与运行产物
 
-- `scripts/claim_gui_final.py` — 主领取脚本（自包含，含全部自愈逻辑）
-- `scripts/ocr_winrt.ps1` — Windows 系统 OCR 调用器（零依赖 OCR 后端，v7.9 起默认）
-- `scripts/t2_check.py` — T2 数值复核工具
+- `scripts/claim.py` — 跨平台统一入口（按系统分发）
+- `scripts/claim_core.py` — 两平台共用判定词表与状态匹配
+- `scripts/claim_gui_final.py` — Windows 主领取脚本（自包含，含全部自愈逻辑）
+- `scripts/claim_macos.py` — macOS 主领取脚本（Accessibility UIA + 截图证据）
+- `scripts/macos_ui.swift` — macOS 系统框架桥接源码（首次运行自动编译，不入库二进制）
+- `scripts/ocr_winrt.ps1` — Windows 系统 OCR 调用器（零依赖 OCR 后端）
+- `scripts/t2_check.py` — T2 复核统一入口（macOS 自动转发到 t2_check_macos.py）
 - `references/troubleshooting.md` — 历史故障模式与根因详录（排查疑难时读）
 
 运行后会在脚本同目录产生（**固定同名覆盖**，不会堆积）：

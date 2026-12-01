@@ -16,6 +16,12 @@ evidence_*.png
 claim_fastpath.json
 claim_fastpath.json.*
 
+# macOS Swift bridge binary (compiled locally from macos_ui.swift)
+scripts/macos_ui
+
+# WorkBuddy session data
+.workbuddy/
+
 # OS
 .DS_Store
 Thumbs.db

@@ -208,9 +208,7 @@ def _ocr_hits(data, ox=0, oy=0):
                 hits.append((int((gx0 + gx1) / 2) + ox, int((gy0 + gy1) / 2) + oy, 0.90, t))
     return hits
 
-KEY_CLAIM = "立即领取"
-KEY_CLAIMS = ("立即领取", "即领取")
-KEY_DONES = ("今日已领", "今日已领取", "今日已签到", "已签到", "已领取")
+from claim_core import KEY_CLAIM, KEY_CLAIMS, KEY_DONES
 KEY_STREAKS = ("连续登录", "已连登")
 
 KEY_LIST_CLAIM = ("领取积分",)

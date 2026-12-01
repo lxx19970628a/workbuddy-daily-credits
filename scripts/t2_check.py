@@ -17,6 +17,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
+if sys.platform == "darwin":
+    import t2_check_macos
+    sys.exit(t2_check_macos.main())
+
 import claim_gui_final as G
 
 hwnd = G.find_window()

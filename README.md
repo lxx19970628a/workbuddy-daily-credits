@@ -1,64 +1,120 @@
-# WorkBuddy 每日积分自动领取
+# WorkBuddy 每日积分自动领取 Skill（Windows / macOS 双平台）
 
-一个 WorkBuddy skill：无人值守领取每日 100 通用积分，并用**页面状态证据**（而非"脚本跑完了"）判定真实结果。
+> 自动领取 WorkBuddy 桌面客户端的每日 100 通用积分，并用页面状态证据判定真实结果。支持 Windows 10/11 与 macOS，基于系统 UI Automation（Windows UIAutomation / macOS Accessibility），不读取、不解密、不上传任何凭据。
+
+**版本 1.0.0** · MIT License · 关键词：WorkBuddy 积分、WorkBuddy 每日签到、WorkBuddy 自动领积分、WorkBuddy daily credits、claim WorkBuddy credits、Buddy Station、Buddy 加油站、WorkBuddy skill。
+
+## 它能做什么
+
+- **每日自动签到**：每天定时领取 100 通用积分，无需人工点开客户端。
+- **双平台一致体验**：Windows 与 macOS 共用统一入口和判定核心，各自调用系统原生无障碍通道。
+- **真结果判定**：不靠退出码、不靠“脚本跑完了”，而是看按钮状态跃迁（T1）和积分数值变化（T2）。
+- **已领不重复领**：如果当天已经领取，直接返回 `ALREADY_DONE`，不空跑、不误报失败。
+- **零凭据依赖**：只模拟本机正常点击，不碰登录态、不调私有接口。
+
+## 为什么需要它
+
+WorkBuddy 的每日积分需要手动打开账户菜单 → Buddy 加油站 / Buddy Station → 点击领取。这个 skill 把这条路径做成无人值守任务，适合不想每天记着点、但希望积分连续累计的用户。
 
 ## 安装（一句话，装完即开启自动领取）
 
-在**另一台**电脑的 WorkBuddy 里发这句即可：
+在 WorkBuddy 里发这句话即可：
 
 > **安装这个 skill：https://github.com/lxx19970628a/workbuddy-daily-credits ，并设置每天自动领积分**
 
-它一次性完成：clone 到 `~/.workbuddy/skills/workbuddy-daily-credits` → 建每日任务（默认 09:05）→ 回报。换时间写进那句话即可（如「每天 9:30」）。
+它会一次性完成：clone 到 `~/.workbuddy/skills/workbuddy-daily-credits` → 创建每天 09:05 的自动化任务 → 回报结果。要自定义时间就直接说「每天 9:30 自动领积分」。
 
-**手动等价做法**：
+手动安装：
 
 ```bash
 git clone https://github.com/lxx19970628a/workbuddy-daily-credits.git \
   "$HOME/.workbuddy/skills/workbuddy-daily-credits"
 ```
 
-无 git / agent 无命令权限：在仓库页点 **Code → Download ZIP**，到 WorkBuddy「技能 → 添加技能 → 上传技能」导入解压后的文件夹，再说一句「每天自动领积分」补建任务。
+无 git 权限时：在仓库页点 **Code → Download ZIP**，在 WorkBuddy 里选「技能 → 添加技能 → 上传技能」导入解压后的文件夹，再说一句「每天自动领积分」补建任务。
 
-> ⚠️ 仓库根目录即 skill 本体，结果须是 `~/.workbuddy/skills/workbuddy-daily-credits/SKILL.md` 存在；别多套一层同名目录。
+> ⚠️ 仓库根目录就是 skill 本体。结果必须能看到 `~/.workbuddy/skills/workbuddy-daily-credits/SKILL.md`，不要多套一层同名目录。
+
+## 平台支持
+
+| 平台 | 自动化通道 | 取证方式 | 依赖 |
+|------|-----------|---------|------|
+| Windows 10 / 11 | UIAutomation + 窗口定位 | Windows.Media.Ocr | `pywin32`、`Pillow` |
+| macOS | Accessibility（AXUIElement） | Vision OCR + 截图 | 零 pip 依赖，`swiftc` 首次自动编译桥接程序 |
+
+统一入口都是 `scripts/claim.py`，按系统自动分发；两端共用 `scripts/claim_core.py` 的判定词表和状态匹配。
 
 ## 使用
 
-> 帮我领今天的 WorkBuddy 积分
+安装后直接对 WorkBuddy 说：
 
-装好后对 WorkBuddy 说即可。改时间 / 停用：直接说「改成 8:40」，或去侧栏「自动化」里改。
+```text
+帮我领今天的 WorkBuddy 积分
+```
 
-## 环境要求
+改时间或停用：直接说「改成 8:40」，或到侧栏「自动化」里改。任务默认 `FREQ=DAILY;BYHOUR=9;BYMINUTE=5`，使用本机时区。
 
-- **Windows 10 / 11** + 已登录的 WorkBuddy 桌面客户端
-- **Python 3.10+**（依赖自动引导安装）
-- 依赖仅 2 个、约 15MB，一条命令：
-  ```bash
-  python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple pywin32 Pillow
-  ```
-- **OCR 用 Windows 系统自带引擎**（Windows.Media.Ocr，零 pip 依赖，~1.4s/次），无需 rapidocr/onnxruntime 那套 ~250MB。
+## 判定机制：T1 + T2
 
-## 工作原理（简述）
+| 证据 | Windows | macOS |
+|------|---------|-------|
+| T1 状态 | 「立即领取」→「今日已领」 | `Claim` → `Claimed today` |
+| T2 数值 | 已领天数 / 累计领取分数 +1 | 账户 Credits Balance +100 |
 
-定位客户端窗口 → 有本机坐标缓存走**快路径**（~12s），否则走三条路径（账户菜单主路径 / 侧栏常驻卡 / 整屏 OCR），命中即点击 → 用 **T1 状态跃迁**（「立即领取」→「今日已领」）与 **T2 数值证据**（已领天数 / 累计分 +1）判定成败。客户端改版 / 换分辨率会**自动**回退重探，无需手动兼容。
+「没找到领取按钮」不等于「今日已领」。只有状态跃迁或数值证据成立，才会报告 `SUCCESS` 或 `ALREADY_DONE`。
 
-## 为什么安全
+## 运行产物
 
-- 仅在本机模拟正常点击，**不读 / 不解密 / 不传任何凭据**；客户端 5.7.7 起登录态已信封加密，接口直连方案失效，本 skill 不依赖任何非公开凭据。
-- 判定标准是**页面状态**，不是退出码，避免"假成功"。
+脚本目录下固定同名覆盖，不会按日期堆积：
+
+- `claim_run.log`：本轮日志（结论行 `RESULT=SUCCESS|ALREADY_DONE|FAILED`）
+- `claim_pre.png` / `claim_result.png`：点击前 / 终态截图
+- `claim_diag.png`：失败时诊断图
+- `claim_fastpath.json`：Windows 本机坐标缓存（macOS 不生成）
+
+## 安全边界
+
+- 只在本机模拟正常点击，**不读取、不解密、不传输任何账号凭据**。
+- 不修改客户端、不伪造请求、不绕过服务端限制。
+- 服务端本身保证每日幂等，重复点击不会加分也不会扣分。
 
 ## 已知限制
 
-- 仅支持 **Windows**；UI 改版可能需更新锚点字符串（见 SKILL.md）。
-- 客户端须保持运行，自动化到点才触发；任务建好后次日首次调度，或手动说「现在领一次」验一遍。
-- 每日一次由服务端幂等保证，重复点不加分也不扣分。
+- 需要 WorkBuddy 桌面客户端处于登录且运行状态；客户端退出时自动化不会触发。
+- 机器需未锁屏。凌晨等无人时段容易撞上锁屏，建议保持默认 09:05 或选你在场的时间。
+- 客户端 UI 改版后可能需要更新锚点字符串，见 [`SKILL.md`](SKILL.md)。
+
+## 常见问题
+
+**今天已经领过了会怎样？**  
+按钮显示 `Claimed today` / 「今日已领」，脚本返回 `ALREADY_DONE`，退出码 0。
+
+**macOS 需要装 Python 依赖吗？**  
+不需要。首次运行会用 `swiftc` 编译 `scripts/macos_ui.swift`，之后直接调用系统框架。
+
+**可以不建定时任务吗？**  
+安装时说「只安装，先别建定时任务」即可；之后说「每天自动领积分」再补建。
+
+## 目录结构
+
+```text
+SKILL.md                    完整执行契约与诊断决策树
+scripts/claim.py            跨平台统一入口
+scripts/claim_core.py       两平台共用判定词表
+scripts/claim_gui_final.py  Windows 领取逻辑
+scripts/claim_macos.py      macOS 领取逻辑
+scripts/macos_ui.swift      macOS 系统框架桥接源码
+scripts/t2_check.py         T2 复核统一入口
+references/troubleshooting.md  历史故障与根因
+```
+
+## English summary
+
+**WorkBuddy daily credits auto-claim skill** for Windows and macOS. It signs in to the WorkBuddy desktop client UI, opens Buddy Station / 加油站, clicks the daily claim button, and verifies the result with T1 button-state and T2 credit-balance evidence. No credentials are read or transmitted. Install by telling WorkBuddy: `Install this skill: https://github.com/lxx19970628a/workbuddy-daily-credits and claim daily credits automatically`.
 
 ## 故障排查
 
-见 [`references/troubleshooting.md`](references/troubleshooting.md)。
-
-## 免责声明
-
-本 skill 仅模拟用户在官方客户端上的正常点击，不修改客户端、不伪造请求、不绕过服务端限制、不读取凭据。请遵守 WorkBuddy 服务条款。
+详见 [`references/troubleshooting.md`](references/troubleshooting.md)。
 
 ## License
 
