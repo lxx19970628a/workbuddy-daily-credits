@@ -186,16 +186,35 @@ func cmdAXDump(_ maxDepth: Int = 14, _ maxNodes: Int = 500) {
     for r in roots { walk(r, 0) }
 }
 
-func cmdAXTree(_ maxDepth: Int = 30, _ maxNodes: Int = 3000) {
-    guard let app = mainApp() else { emitJSON([]); return }
+/// Same traversal order as the historical cmdAXTree, but returns the elements
+/// themselves so a caller can press one by its stable index.
+func collectAXNodes(_ maxDepth: Int = 30, _ maxNodes: Int = 3000) -> ([AXUIElement], [Int]) {
+    guard let app = mainApp() else { return ([], []) }
     let root = AXUIElementCreateApplication(app.processIdentifier)
     var windows: AnyObject?
     var roots: [AXUIElement] = [root]
     if AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &windows) == .success,
        let wins = windows as? [AXUIElement] { roots.append(contentsOf: wins) }
-    var out: [[String: Any]] = []
+    var out: [AXUIElement] = []
+    var depths: [Int] = []
     func walk(_ el: AXUIElement, _ depth: Int) {
         guard out.count < maxNodes, depth <= maxDepth else { return }
+        out.append(el)
+        depths.append(depth)
+        var children: AnyObject?
+        if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &children) == .success,
+           let kids = children as? [AXUIElement] {
+            for kid in kids { walk(kid, depth + 1) }
+        }
+    }
+    for r in roots { walk(r, 0) }
+    return (out, depths)
+}
+
+func cmdAXTree(_ maxDepth: Int = 30, _ maxNodes: Int = 3000) {
+    let (nodes, depths) = collectAXNodes(maxDepth, maxNodes)
+    var out: [[String: Any]] = []
+    for (el, depth) in zip(nodes, depths) {
         let role = axString(el, kAXRoleAttribute as CFString)
         let title = axString(el, kAXTitleAttribute as CFString)
         let value = axString(el, kAXValueAttribute as CFString)
@@ -206,14 +225,18 @@ func cmdAXTree(_ maxDepth: Int = 30, _ maxNodes: Int = 3000) {
         if let p = p { item["x"] = p.x; item["y"] = p.y }
         if let s = s { item["w"] = s.width; item["h"] = s.height }
         out.append(item)
-        var children: AnyObject?
-        if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &children) == .success,
-           let kids = children as? [AXUIElement] {
-            for kid in kids { walk(kid, depth + 1) }
-        }
     }
-    for r in roots { walk(r, 0) }
     emitJSON(out)
+}
+
+/// Press the AX node at traversal index — the only click primitive used by the
+/// macOS claim path. Index comes from `axtree`, so selection logic is pure UIA.
+func cmdAXClickIndex(_ s: String) {
+    guard let idx = Int(s) else { print("AX_NOT_FOUND"); return }
+    let (nodes, _) = collectAXNodes()
+    guard idx >= 0, idx < nodes.count else { print("AX_NOT_FOUND"); return }
+    AXUIElementPerformAction(nodes[idx], kAXPressAction as CFString)
+    print("AX_CLICKED")
 }
 
 func cmdAXClick(_ roleText: String, _ label: String) {
@@ -256,7 +279,7 @@ func cmdActivate() {
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let cmd = args.first else {
-    print("usage: macos_ui <windows|ocr|click|key|activate|frontmost>")
+    print("usage: macos_ui <windows|ocr|click|key|activate|frontmost|axtree|axclickidx>")
     exit(2)
 }
 switch cmd {
@@ -268,6 +291,7 @@ case "key": if args.count > 1 { cmdKey(args[1]) }
 case "axdump": cmdAXDump(args.count > 1 ? Int(args[1]) ?? 14 : 14)
 case "axtree": cmdAXTree()
 case "axclick": if args.count > 2 { cmdAXClick(args[1], args[2]) }
+case "axclickidx": if args.count > 1 { cmdAXClickIndex(args[1]) }
 case "activate": cmdActivate()
 case "frontmost": print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
 default: print("unknown command: \(cmd)"); exit(2)

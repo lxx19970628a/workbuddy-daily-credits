@@ -1,8 +1,9 @@
 """macOS path for WorkBuddy daily credits.
 
-Uses macOS Accessibility (AX) as the primary UIA channel, with screenshot + Vision
-OCR only as evidence/fallback. No pip dependencies: the tiny Swift bridge
-`macos_ui` calls system frameworks directly.
+Pure Accessibility (UIA) navigation: every click targets an AX element found in
+the macOS accessibility tree, addressed by its stable traversal index. There
+are NO coordinate clicks and NO OCR-driven clicking; screenshots are evidence
+only.
 
 Artifacts (fixed names, overwritten): claim_pre.png, claim_result.png,
 claim_diag.png, claim_run.log.
@@ -69,12 +70,28 @@ def ui(*args):
         return ""
 
 
-def tree():
-    raw = ui("axtree")
+def indexed_tree():
+    """AX tree with each node tagged by traversal index (used for clicking)."""
     try:
-        return json.loads(raw)
+        nodes = json.loads(ui("axtree"))
     except Exception:
-        return []
+        nodes = []
+    for i, node in enumerate(nodes):
+        node["_idx"] = i
+    return nodes
+
+
+def tree():
+    return indexed_tree()
+
+
+def press(idx):
+    """Press an AX element by index — the only click primitive on macOS."""
+    out = ui("axclickidx", str(idx)).strip()
+    ok = "AX_CLICKED" in out
+    if not ok:
+        log(f"[press] idx={idx} -> {out!r}")
+    return ok
 
 
 def windows():
@@ -86,8 +103,18 @@ def windows():
 
 
 def main_window():
-    wins = [w for w in windows() if w.get("w", 0) > 300]
-    return max(wins, key=lambda w: w.get("w", 0) * w.get("h", 0)) if wins else None
+    """Pick the CGWindow that matches the AXWindow holding the WorkBuddy UI."""
+    cgwins = windows()
+    axwins = [e for e in indexed_tree()
+              if e.get("role") == "AXWindow" and e.get("w", 0) > 300]
+    if axwins:
+        ax = axwins[0]
+        for w in cgwins:
+            if (abs(w.get("x", 0) - ax.get("x", 0)) < 40 and
+                    abs(w.get("y", 0) - ax.get("y", 0)) < 40 and
+                    abs(w.get("w", 0) - ax.get("w", 0)) < 40):
+                return w
+    return max(cgwins, key=lambda w: w.get("w", 0) * w.get("h", 0)) if cgwins else None
 
 
 def capture(win, path):
@@ -102,32 +129,31 @@ def capture(win, path):
         return False
 
 
-def hits(el, words, roles=("AXButton",)):
-    return [e for e in tree()
-            if (not roles or e.get("role") in roles)
-            and any(w.lower() in (e.get("title") or "").lower() or
-                    w.lower() in (e.get("value") or "").lower() for w in words)]
+def account_button(win=None):
+    """Bottom-left account row: wide named AXPopUpButton in the left sidebar.
 
-
-def account_button(win):
-    if not win:
-        return None
-    cands = [e for e in tree()
+    x is measured relative to the window's own left edge so a secondary
+    display (e.g. x=1841) works exactly like the primary one.
+    """
+    left = win.get("x", 0) if win else 0
+    cands = [e for e in indexed_tree()
              if e.get("role") == "AXPopUpButton"
-             and e.get("w", 0) > 100
-             and e.get("y", 0) > win["y"] + win["h"] - 80]
+             and e.get("w", 0) > 120
+             and left - 10 <= e.get("x", -9999) <= left + 300
+             and (e.get("title") or "").strip()]
+    if win:
+        cands = [e for e in cands
+                 if win["y"] - 10 <= e.get("y", 0) <= win["y"] + win["h"] + 10]
     return max(cands, key=lambda e: e.get("y", 0)) if cands else None
 
 
 def menu_open(win=None):
-    # Only the account popover; ignore macOS system menu-bar menus.
-    # The popover is a large AXMenu anchored at the app window's left edge.
-    # Never hardcode x < 300: the WorkBuddy window may sit on a secondary display
-    # (e.g. x=1841), which made every menu_open() check fail and caused false NO_STATION.
-    return any(e.get("role") == "AXMenu" and e.get("w", 0) > 200
+    """Only the account popover; ignore macOS system menu-bar menus."""
+    return any(e.get("role") == "AXMenu"
+               and e.get("w", 0) > 200
                and e.get("h", 0) > 200
                and (win is None or abs(e.get("x", -99999) - win["x"]) < 120)
-               for e in tree())
+               for e in indexed_tree())
 
 
 def open_account(win):
@@ -137,7 +163,8 @@ def open_account(win):
     if not acc:
         log("[acc] NO_ACCOUNT")
         return False
-    ui("axclick", "AXPopUpButton", (acc.get("title") or "").split()[0])
+    if not press(acc["_idx"]):
+        return False
     time.sleep(1.2)
     return menu_open(win)
 
@@ -150,7 +177,7 @@ def close_menu():
 def read_balance(win):
     if not open_account(win):
         return None
-    for e in tree():
+    for e in indexed_tree():
         title = e.get("title") or ""
         m = BALANCE_RE.search(title)
         if m and e.get("role") == "AXButton":
@@ -160,27 +187,47 @@ def read_balance(win):
     return None
 
 
+def select_claim_card(win):
+    """Lock the first carousel dot via AX, never by screen coordinates."""
+    acc = account_button(win)
+    if not acc:
+        return False
+    ay = acc.get("y", 0)
+    left = win.get("x", 0) if win else 0
+    dots = [e for e in indexed_tree()
+            if e.get("role") == "AXButton"
+            and not (e.get("title") or "").strip()
+            and 0 < e.get("w", 0) <= 16
+            and 0 < e.get("h", 0) <= 8
+            and left - 10 <= e.get("x", -9999) <= left + 200
+            and ay - 80 <= e.get("y", 0) <= ay - 5]
+    if not dots:
+        log("[card] NO_DOTS")
+        return False
+    dot = min(dots, key=lambda e: e.get("x", 0))
+    log(f"[card] dot idx={dot['_idx']} at ({dot.get('x')},{dot.get('y')})")
+    return press(dot["_idx"])
+
+
 def open_station(win):
     if not open_account(win):
         return False
-    station = [e for e in tree()
+    station = [e for e in indexed_tree()
                if e.get("role") == "AXButton"
-               and "buddy station" in (e.get("title") or "").lower()]
+               and (e.get("title") or "").strip().startswith("Buddy Station")]
     if not station:
         log("[station] NO_STATION")
         return False
-    ui("axclick", "AXButton", "Buddy Station")
+    if not press(station[0]["_idx"]):
+        return False
     time.sleep(1.4)
-    # The panel is a carousel; first dot selects the Claim card.
-    ui("click", str(win["x"] + 33), str(win["y"] + 761))
-    time.sleep(0.8)
+    select_claim_card(win)
     return True
 
 
 def panel_state():
     """Reuse the Windows judge vocabulary via claim_core, on AX button titles."""
-    t = tree()
-    buttons = [e for e in t if e.get("role") == "AXButton"]
+    buttons = [e for e in indexed_tree() if e.get("role") == "AXButton"]
     state, kw = match_state([e.get("title") or "" for e in buttons],
                             MAC_CLAIMS, MAC_DONES, done_first=True)
     if not state:
@@ -196,7 +243,8 @@ def claim_once(win):
         return "ALREADY_DONE"
     if state != "READY":
         return "UNKNOWN"
-    ui("axclick", "AXButton", btn["title"])
+    if not press(btn["_idx"]):
+        return "UNKNOWN"
     time.sleep(2.2)
     state2, btn2 = panel_state()
     log(f"[panel] after state={state2} btn={btn2.get('title') if btn2 else None}")
