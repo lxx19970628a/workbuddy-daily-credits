@@ -24,14 +24,17 @@ DONE_WORDS = MAC_DONES
 CLAIM_WORDS = MAC_CLAIMS
 BALANCE_RE = re.compile(r"Credits\s*Balance\s*([\d,]+(?:\.\d+)?)", re.I)
 
-_log_fh = open(LOG, "w", encoding="utf-8")
+# Do NOT open the log at import time: t2_check_macos imports this module and
+# would otherwise truncate claim_run.log before the caller can read it.
+_log_fh = None
 
 
 def log(msg):
     line = str(msg)
     print(line, flush=True)
-    _log_fh.write(line + "\n")
-    _log_fh.flush()
+    if _log_fh is not None:
+        _log_fh.write(line + "\n")
+        _log_fh.flush()
 
 
 def ensure_ui():
@@ -116,15 +119,19 @@ def account_button(win):
     return max(cands, key=lambda e: e.get("y", 0)) if cands else None
 
 
-def menu_open():
+def menu_open(win=None):
     # Only the account popover; ignore macOS system menu-bar menus.
+    # The popover is a large AXMenu anchored at the app window's left edge.
+    # Never hardcode x < 300: the WorkBuddy window may sit on a secondary display
+    # (e.g. x=1841), which made every menu_open() check fail and caused false NO_STATION.
     return any(e.get("role") == "AXMenu" and e.get("w", 0) > 200
-               and 0 <= e.get("x", -1) < 300 and e.get("y", -1) > 150
+               and e.get("h", 0) > 200
+               and (win is None or abs(e.get("x", -99999) - win["x"]) < 120)
                for e in tree())
 
 
 def open_account(win):
-    if menu_open():
+    if menu_open(win):
         return True
     acc = account_button(win)
     if not acc:
@@ -132,7 +139,7 @@ def open_account(win):
         return False
     ui("axclick", "AXPopUpButton", (acc.get("title") or "").split()[0])
     time.sleep(1.2)
-    return menu_open()
+    return menu_open(win)
 
 
 def close_menu():
@@ -199,6 +206,8 @@ def claim_once(win):
 
 
 def main():
+    global _log_fh
+    _log_fh = open(LOG, "w", encoding="utf-8")
     ui("activate")
     time.sleep(0.6)
     win = main_window()
@@ -263,5 +272,6 @@ if __name__ == "__main__":
     try:
         code = main()
     finally:
-        _log_fh.close()
+        if _log_fh is not None:
+            _log_fh.close()
     sys.exit(code)
