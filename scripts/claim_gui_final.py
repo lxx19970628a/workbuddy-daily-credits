@@ -1326,9 +1326,49 @@ def close_gas_panel(hwnd):
         pass
 
 
+def lock_card1():
+    """UIA Invoke 第 1 个轮播点，锁定「Buddy加油站」卡（面板是自动轮播的活动卡弹窗）。
+
+    「立即领取/今日已领」只存在于第 1 张卡；打开面板到判定之间、以及每次点击后，
+    轮播都可能已转走 —— 不锁卡就把「已转走」误读成 UNKNOWN/S3（2026-12-02 实测）。
+    原理同 uia_claim_path.switch_card1；UIA 不可用时返回 False，调用方按原逻辑继续。
+    """
+    try:
+        import uia_nav
+    except ImportError:
+        return False
+    try:
+        win = uia_nav.ensure_tree()
+    except Exception:
+        return False
+    if win is None:
+        return False
+    cands = []
+    for n, el, cx, cy in uia_nav.find(("Buddy加油站",), limit=20):
+        try:
+            r = el.BoundingRectangle
+        except Exception:
+            continue
+        if el.ControlTypeName == "ButtonControl" and r.height() <= 20 and r.width() <= 30:
+            cands.append((int(r.left), el))
+    if not cands:
+        return False
+    cands.sort(key=lambda t: t[0])
+    how = uia_nav.invoke(cands[0][1])
+    log(f"[lock] 轮播点 invoke={how} → 已锁回第 1 张卡")
+    time.sleep(1.4)
+    return how is not None
+
+
 def claim_on_panel(hwnd, opened, max_clicks=2):
     """假定积分面板**已打开**（opened = (hits, pil, rect)）→ 判 S1/S2 → 点「立即领取」→ 强校验。"""
-    hits, pil, rect = opened
+    # 面板自动轮播：打开→判定之间可能已转走，先锁回第 1 张卡再取最新画面
+    lock_card1()
+    fresh = read_sidebar(hwnd)
+    if fresh and fresh[0]:
+        hits, pil, rect = fresh[0], fresh[1], fresh[2]
+    else:
+        hits, pil, rect = opened
     pil.save(PRE_RESULT)
     log(f"点击前快照(面板): {PRE_RESULT}")
     dump(hits, "[panel-pre]")
@@ -1371,15 +1411,22 @@ def claim_on_panel(hwnd, opened, max_clicks=2):
         log(f"CLAIM_ACTION=CLICKED (面板第 {i} 次) @({cx},{cy}) s={sc:.2f}")
         click(cx, cy, KEY_CLAIM)
         time.sleep(3.0)
+        lock_card1()               # 点击后轮播可能已转走，锁回第 1 张卡再读
         hits2, pil2, rect2, _ = read_sidebar(hwnd)
         dump(hits2, f"[panel-post{i}]")
         act2, data2 = panel_state(hwnd, preloaded=(hits2, pil2, rect2))
         d1, p1 = parse_t2(hits2, panel_region(hits2, rect2))
         log(f"[panel-post{i}] T2: 已领={d1}天 累计={p1}分")
 
-        if act2 == "done":
+        # 文本证据（T1）读不到时，用数值增量兜底：+1 天或 +100 分即领取成功
+        t2_hit = ((d0 is not None and d1 is not None and d1 == d0 + 1) or
+                  (p0 is not None and p1 is not None and p1 == p0 + 100))
+        if act2 == "done" or t2_hit:
             pil2.save(OUTPUT_RESULT)
-            log("T1 证据(面板)：立即领取 → 今日已领，按钮消失")
+            if act2 == "done":
+                log("T1 证据(面板)：立即领取 → 今日已领，按钮消失")
+            else:
+                log("T2 证据(面板)：文本不可读，数值增量达标 → 判领取成功")
             if d0 is not None and d1 is not None and d1 == d0 + 1:
                 log(f"T2 证据：已领 {d0} → {d1} 天 (+1)")
             if p0 is not None and p1 is not None and p1 == p0 + 100:

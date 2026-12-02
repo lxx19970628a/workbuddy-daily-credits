@@ -109,6 +109,7 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 
 - 统一入口 `scripts/claim.py` 按系统分发；两个平台共用 `scripts/claim_core.py` 的判定词表与状态匹配（Windows 先判 claim，macOS 因 "Claimed today" 含 "Claim" 使用 done_first）。
 - **macOS 词表中英双语**：领取（立即领取 / Claim / Claim now）、已领（今日已领 / 已签到 / Claimed / Already claimed）、余额（积分余额 / Credits Balance）、入口（Buddy加油站 / Buddy Station）；入口与轮播点按 AX 结构识别，不依赖语言。
+- **轮播卡对策（两端一致）**：积分面板是自动轮播的活动卡弹窗，「领取/已领」只出现在第 1 张卡上，不锁卡就会把"转走了"误读成 UNKNOWN。Windows 主路径在判定前与每次点击后用 UIA Invoke 第 1 个轮播点锁卡（`lock_card1`，与路径 U 的 `switch_card1` 同原理）；macOS 在每次判定前重锁第 1 张卡（`judge`）。文本证据读不到时，两端都用数值增量兜底判 SUCCESS（Windows：+1 天/+100 分；macOS：余额 +100）。
 - Windows：`claim_gui_final.py`，pywin32 + UIAutomation + Windows OCR，保留原有自愈路径。
 - macOS：`claim_macos.py`，**纯 Accessibility(UIA)**——判定与证据全部来自 AX 节点文本，不截图、不 OCR；点击后若「已领」文案不在 AX 文本上，用**余额增量 ≥90** 兜底判 SUCCESS（T2 权威证据）；`macos_ui.swift` 首次运行自动编译，不入库编译产物。
 - 产物：两端都有 `claim_run.log`；Windows 另有 `claim_pre.png` / `claim_result.png` / `claim_diag.png` 截图证据，macOS 只有日志（AX 证据行 `[evidence]`）。
