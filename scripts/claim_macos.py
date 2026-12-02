@@ -1,12 +1,11 @@
 """macOS path for WorkBuddy daily credits.
 
-Pure Accessibility (UIA) navigation: every click targets an AX element found in
-the macOS accessibility tree, addressed by its stable traversal index. There
-are NO coordinate clicks and NO OCR-driven clicking; screenshots are evidence
-only.
+Pure Accessibility (UIA): every click targets an AX element found in the
+macOS accessibility tree, addressed by its stable traversal index. There are
+NO coordinate clicks, NO screenshots and NO OCR — all state judgment and
+evidence come from AX node text (title/value) recorded in claim_run.log.
 
-Artifacts (fixed names, overwritten): claim_pre.png, claim_result.png,
-claim_diag.png, claim_run.log.
+Artifact (fixed name, overwritten): claim_run.log.
 """
 import json
 import os
@@ -117,18 +116,6 @@ def main_window():
     return max(cgwins, key=lambda w: w.get("w", 0) * w.get("h", 0)) if cgwins else None
 
 
-def capture(win, path):
-    if not win:
-        return False
-    try:
-        subprocess.run(["screencapture", "-x", "-o", "-l", str(win["id"]), path],
-                       check=True, capture_output=True)
-        return True
-    except Exception as exc:
-        log(f"[shot] {exc}")
-        return False
-
-
 def account_button(win=None):
     """Bottom-left account row: wide named AXPopUpButton in the left sidebar.
 
@@ -225,15 +212,47 @@ def open_station(win):
     return True
 
 
+def claim_texts():
+    """All AX text on the tree that matches the claim/done vocabulary."""
+    hits = []
+    for e in indexed_tree():
+        for field in ("title", "value"):
+            t = (e.get(field) or "").strip()
+            if not t:
+                continue
+            for words, tag in ((MAC_CLAIMS, "claim"), (MAC_DONES, "done")):
+                if any(w.lower() in t.lower() for w in words):
+                    hits.append((tag, e.get("role"), t))
+                    break
+    return hits
+
+
 def panel_state():
-    """Reuse the Windows judge vocabulary via claim_core, on AX button titles."""
-    buttons = [e for e in indexed_tree() if e.get("role") == "AXButton"]
-    state, kw = match_state([e.get("title") or "" for e in buttons],
-                            MAC_CLAIMS, MAC_DONES, done_first=True)
+    """Reuse the Windows judge vocabulary via claim_core, on AX node text."""
+    nodes = indexed_tree()
+    texts, buttons = [], []
+    for e in nodes:
+        if e.get("role") == "AXButton":
+            buttons.append(e)
+        for field in ("title", "value"):
+            t = e.get(field)
+            if t:
+                texts.append(t)
+    state, kw = match_state(texts, MAC_CLAIMS, MAC_DONES, done_first=True)
     if not state:
         return "UNKNOWN", None
-    hit = next(e for e in buttons if kw.lower() in (e.get("title") or "").lower())
+    hit = next((e for e in buttons
+                if kw.lower() in ((e.get("title") or "") + (e.get("value") or "")).lower()),
+               None)
     return ("ALREADY_DONE" if state == "done" else "READY"), hit
+
+
+def log_panel_evidence():
+    """Record every claim/done-related AX text — the log IS the evidence."""
+    for tag, role, text in claim_texts():
+        log(f"[evidence] {tag} role={role} text={text!r}")
+    if not claim_texts():
+        log("[evidence] NO_CLAIM_TEXT_ON_TREE")
 
 
 def claim_once(win):
@@ -242,12 +261,14 @@ def claim_once(win):
     if state == "ALREADY_DONE":
         return "ALREADY_DONE"
     if state != "READY":
+        log_panel_evidence()
         return "UNKNOWN"
     if not press(btn["_idx"]):
         return "UNKNOWN"
-    time.sleep(2.2)
+    time.sleep(2.5)
     state2, btn2 = panel_state()
     log(f"[panel] after state={state2} btn={btn2.get('title') if btn2 else None}")
+    log_panel_evidence()
     if state2 == "ALREADY_DONE":
         return "SUCCESS"
     return "UNKNOWN"
@@ -263,7 +284,6 @@ def main():
         log("RESULT=FAILED reason=NO_WINDOW")
         return 1
     log(f"[win] id={win['id']} rect=({win['x']},{win['y']},{win['w']},{win['h']})")
-    capture(win, os.path.join(BASE, "claim_pre.png"))
 
     path_used = "UIA"
     before = None
@@ -283,14 +303,13 @@ def main():
         ui("key", "esc")
         time.sleep(0.8)
     if not opened:
-        capture(win, os.path.join(BASE, "claim_diag.png"))
+        log_panel_evidence()
         log("RESULT=FAILED reason=NO_STATION path=UIA")
         return 1
 
     state, btn = panel_state()
     log(f"[panel] state={state} btn={btn.get('title') if btn else None}")
     if state == "ALREADY_DONE":
-        capture(win, os.path.join(BASE, "claim_result.png"))
         log(f"[T2] after_balance={before}")
         log(f"RESULT=ALREADY_DONE path={path_used} before={before} after={before}")
         return 0
@@ -298,14 +317,21 @@ def main():
     result = "FAILED"
     for attempt in range(3):
         result = claim_once(win)
-        capture(win, os.path.join(BASE, "claim_result.png"))
         if result in ("SUCCESS", "ALREADY_DONE"):
             break
         log(f"[retry] attempt={attempt + 1} path={path_used}")
         ui("key", "esc")
         time.sleep(0.8)
 
-    after = read_balance(win) if result in ("SUCCESS", "ALREADY_DONE") else None
+    after = None
+    if result in ("SUCCESS", "ALREADY_DONE"):
+        ui("key", "esc")  # close the panel before reading the account menu
+        time.sleep(0.6)
+        for _ in range(2):
+            after = read_balance(win)
+            if after is not None:
+                break
+            time.sleep(0.6)
     log(f"[T2] after_balance={after}")
     if result == "SUCCESS" and before is not None and after is not None:
         delta = round(after - before, 2)

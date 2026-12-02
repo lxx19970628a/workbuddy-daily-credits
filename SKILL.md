@@ -70,8 +70,8 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 1. 确认 WorkBuddy 桌面客户端在运行；若不在，尝试启动并最多等 10 分钟。机器必须未锁屏。
 2. 统一入口：用 WorkBuddy 自带 Python（不要新建 venv）运行 skill 目录下的 scripts/claim.py。
    - Windows：自动走 claim_gui_final.py，依赖 pywin32 Pillow，缺则装到该解释器的全局 site-packages；OCR 用系统自带引擎。
-   - macOS：自动走 claim_macos.py，零 pip 依赖；首次会自动用 swiftc 编译 macos_ui.swift 为本地桥接程序，通过 macOS Accessibility(UIA) 导航、Vision OCR 取证。
-3. 用 Read 读同目录 claim_run.log，不要只看退出码。结论只取 SUCCESS / ALREADY_DONE / FAILED 之一，并附证据（T1 按钮状态、T2 数值、截图路径、路径序号）。
+   - macOS：自动走 claim_macos.py，零 pip 依赖；首次会自动用 swiftc 编译 macos_ui.swift 为本地桥接程序，纯 Accessibility(UIA) 导航，不截图、不 OCR。
+3. 用 Read 读同目录 claim_run.log，不要只看退出码。结论只取 SUCCESS / ALREADY_DONE / FAILED 之一，并附证据（T1 按钮状态、T2 数值、macOS 看 [evidence] 行、路径序号）。
 4. 运行 scripts/t2_check.py 复核：Windows 输出 [T2] (天数, 分数)，macOS 输出 [balance] 与 [T2] (None, 余额)；领取成功应为 +100。
 5. 「没找到立即领取 / Claim」不等于「今日已领」，一律按 S3 处理并换路径重试。若最终 FAILED，按 skill 第六节诊断决策树排查后重试。
    脚本返回 SESSION_LOCKED 表示锁屏等环境阻塞，不要反复重试，如实报告并建议改到用户在场时段。
@@ -109,8 +109,8 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 
 - 统一入口 `scripts/claim.py` 按系统分发；两个平台共用 `scripts/claim_core.py` 的判定词表与状态匹配（Windows 先判 claim，macOS 因 "Claimed today" 含 "Claim" 使用 done_first）。
 - Windows：`claim_gui_final.py`，pywin32 + UIAutomation + Windows OCR，保留原有自愈路径。
-- macOS：`claim_macos.py`，Accessibility(UIA) + Vision OCR；`macos_ui.swift` 首次运行自动编译，不入库编译产物。
-- 两端产物同名：`claim_run.log` / `claim_pre.png` / `claim_result.png` / `claim_diag.png`。
+- macOS：`claim_macos.py`，**纯 Accessibility(UIA)**——判定与证据全部来自 AX 节点文本，不截图、不 OCR；`macos_ui.swift` 首次运行自动编译，不入库编译产物。
+- 产物：两端都有 `claim_run.log`；Windows 另有 `claim_pre.png` / `claim_result.png` / `claim_diag.png` 截图证据，macOS 只有日志（AX 证据行 `[evidence]`）。
 - 版本号从 1.0.0 起算；此前本地迭代不计入版本，也不单独提交。
 
 ## 何时使用

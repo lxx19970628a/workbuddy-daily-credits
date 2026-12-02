@@ -1,5 +1,4 @@
-"""T2 verification for macOS: account balance + station button state."""
-import os
+"""T2 verification for macOS: account balance + station button state (UIA only)."""
 import sys
 import time
 
@@ -14,12 +13,10 @@ def main():
         print("[T2] NO_WINDOW")
         return 1
     balance = m.read_balance(win)
-    m.capture(win, os.path.join(m.BASE, "evidence_t2_panel.png"))
     if not m.open_station(win):
         print("[T2] NO_STATION")
         return 1
     state, btn = m.panel_state()
-    m.capture(win, os.path.join(m.BASE, "evidence_t2_panel.png"))
     print("[balance]", balance)
     print("[panel]", state, btn.get("title") if btn else None)
     print("[T2]", (None, balance))
