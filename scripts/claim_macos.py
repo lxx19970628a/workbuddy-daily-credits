@@ -255,23 +255,44 @@ def log_panel_evidence():
         log("[evidence] NO_CLAIM_TEXT_ON_TREE")
 
 
-def claim_once(win):
+def claim_once(win, before=None):
+    """Press Claim, then judge by panel text; fall back to balance delta (T2).
+
+    Returns (result, balance_after_or_None).
+    """
     state, btn = panel_state()
     log(f"[panel] state={state} btn={btn.get('title') if btn else None}")
     if state == "ALREADY_DONE":
-        return "ALREADY_DONE"
+        return "ALREADY_DONE", None
     if state != "READY":
         log_panel_evidence()
-        return "UNKNOWN"
+        return "UNKNOWN", None
     if not press(btn["_idx"]):
-        return "UNKNOWN"
+        return "UNKNOWN", None
     time.sleep(2.5)
     state2, btn2 = panel_state()
     log(f"[panel] after state={state2} btn={btn2.get('title') if btn2 else None}")
     log_panel_evidence()
     if state2 == "ALREADY_DONE":
-        return "SUCCESS"
-    return "UNKNOWN"
+        return "SUCCESS", None
+    # The done text may not surface as an AX button title; the balance delta
+    # is the authoritative T2 evidence that the click actually claimed.
+    if before is not None:
+        ui("key", "esc")  # close the panel before opening the account menu
+        time.sleep(0.6)
+        after = None
+        for _ in range(2):
+            after = read_balance(win)
+            if after is not None:
+                break
+            time.sleep(0.6)
+        if after is not None:
+            delta = round(after - before, 2)
+            log(f"[T2] delta={delta}")
+            if delta >= 90:
+                return "SUCCESS", after
+        return "UNKNOWN", after
+    return "UNKNOWN", None
 
 
 def main():
@@ -315,16 +336,24 @@ def main():
         return 0
 
     result = "FAILED"
+    after = None
     for attempt in range(3):
-        result = claim_once(win)
+        # The balance-delta fallback closes the panel, so re-open it each try.
+        if attempt > 0 and not open_station(win):
+            log(f"[station] reopen retry {attempt + 1}")
+            ui("key", "esc")
+            time.sleep(0.8)
+            continue
+        result, bal = claim_once(win, before)
+        if bal is not None:
+            after = bal
         if result in ("SUCCESS", "ALREADY_DONE"):
             break
         log(f"[retry] attempt={attempt + 1} path={path_used}")
         ui("key", "esc")
         time.sleep(0.8)
 
-    after = None
-    if result in ("SUCCESS", "ALREADY_DONE"):
+    if result in ("SUCCESS", "ALREADY_DONE") and after is None:
         ui("key", "esc")  # close the panel before reading the account menu
         time.sleep(0.6)
         for _ in range(2):
