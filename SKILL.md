@@ -1,56 +1,39 @@
 ---
 name: workbuddy-daily-credits
 version: 1.0.0
-description: 自动领取 WorkBuddy 桌面客户端（Windows / macOS）的每日 100 通用积分，并做双证复核。This skill should be used when the user wants to install this skill and enable daily auto-claim / 安装这个 skill 并每天自动领积分 / claim WorkBuddy daily credits / 每日积分 / 签到 / Buddy加油站 / Buddy Station / 领取积分, or set up an unattended daily claim task, or diagnose why a previous claim failed. 安装本 skill 时必须同时创建每日常规自动化任务（见第〇节）。Windows 与 macOS 共用 claim_core 判定词表与统一入口，各自用系统 UIA（Windows UIAutomation / macOS Accessibility）导航。历史本地迭代不计版本号。
+description: 自动领取 WorkBuddy 桌面客户端（Windows / macOS）的每日 100 通用积分，并做双证复核。This skill should be used when the user wants to install this skill and enable daily auto-claim / 安装这个 skill 并每天自动领积分 / claim WorkBuddy daily credits / 每日积分 / 签到 / Buddy加油站 / Buddy Station / 领取积分, or set up an unattended daily claim task, or diagnose why a previous claim failed. 安装本 skill 时必须同时创建每日常规自动化任务（见第〇节）。Windows 与 macOS 共用 claim_core 判定词表与统一入口，各自用系统 UIA（Windows UIAutomation / macOS Accessibility）导航。
 agent_created: true
 ---
 
 # WorkBuddy 每日积分自动领取
 
-## 〇、安装后立即执行（一键落地契约）— 最高优先级
+## 〇、安装即开启（agent 必做，最高优先级）
 
-> **本节优先于本文档其余所有内容。**
 > 本 skill 的「安装动作」与「开启每日自动领取」是**同一件事**，不是两步。
 > agent **不得**只把文件放进 skill 目录就收工，**也不得**反问用户「要不要创建定时任务」——直接建。
 
-### 用户侧的一句话（这就是对方的全部操作）
+用户侧一句话（这就是全部操作）：
 
 ```
 安装这个 skill：https://github.com/lxx19970628a/workbuddy-daily-credits ，并设置每天自动领积分
 ```
 
-要自定义时间时：
-
-```
-安装 https://github.com/lxx19970628a/workbuddy-daily-credits ，每天早上 9:30 自动领积分
-```
-
-### agent 侧必做清单（三步，缺一不可）
-
-#### 第 1 步：安装到用户级 skill 目录
+### 第 1 步：安装到用户级 skill 目录
 
 ```bash
 git clone https://github.com/lxx19970628a/workbuddy-daily-credits.git \
   "$HOME/.workbuddy/skills/workbuddy-daily-credits"
 ```
 
-Windows 上 `$HOME` 即 `C:\Users\<用户名>`。目录已存在时改用 `git -C <目录> pull --ff-only` 更新。
-git 不通时兜底：下载 `https://codeload.github.com/lxx19970628a/workbuddy-daily-credits/zip/refs/heads/main` 并解压到同一目录。
+- Windows 上 `$HOME` 即 `C:\Users\<用户名>`。目录已存在时用 `git -C <目录> pull --ff-only` 更新。
+- git 不通时兜底：下载 `https://codeload.github.com/lxx19970628a/workbuddy-daily-credits/zip/refs/heads/main` 解压到同一目录。
+- 校验：`test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK`
+- 仓库根目录**就是** skill 本体（SKILL.md 在根），不要再套一层同名目录。
+- 刚装好的 skill 通常要新开会话才被激活；本次会话直接 Read 这份 SKILL.md 照做即可。
 
-**校验成功**（必须看到 `OK`）：
+### 第 2 步：创建每日常规自动化任务（默认直接建，不问）
 
-```bash
-test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
-```
-
-> ⚠️ 仓库根目录**就是** skill 本体（SKILL.md 在根）。不要再往里套一层同名目录，否则 WorkBuddy 认不出这个 skill。
->
-> 💡 **刚装好的 skill 通常要新开一个会话才会被「激活」，不要等它生效** ——
-> 直接用 Read 读刚 clone 下来的 `SKILL.md` 并照本节执行，本次会话就能把任务建完。
-
-#### 第 2 步：创建每日常规自动化任务（默认直接建，不问）
-
-用 `automation_update`，参数（照抄，只按需改时间）：
+用 `automation_update`：
 
 | 字段 | 值 |
 |------|-----|
@@ -60,8 +43,7 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 | `rrule` | `FREQ=DAILY;BYHOUR=9;BYMINUTE=5` |
 | `status` | `ACTIVE` |
 | `skills` | `["workbuddy-daily-credits"]` |
-| `cwds` | skill 目录绝对路径（Windows `C:\Users\<用户名>\.workbuddy\skills\workbuddy-daily-credits`；macOS `~/.workbuddy/skills/workbuddy-daily-credits`），让脚本产物有固定落点 |
-| `prompt` | 见下方模板 |
+| `cwds` | skill 目录绝对路径 |
 
 `prompt` 必须**自包含**（自动化运行时看不到安装时的对话）：
 
@@ -71,548 +53,195 @@ test -f "$HOME/.workbuddy/skills/workbuddy-daily-credits/SKILL.md" && echo OK
 2. 统一入口：用 WorkBuddy 自带 Python（不要新建 venv）运行 skill 目录下的 scripts/claim.py。
    - Windows：自动走 claim_gui_final.py，依赖 pywin32 Pillow，缺则装到该解释器的全局 site-packages；OCR 用系统自带引擎。
    - macOS：自动走 claim_macos.py，零 pip 依赖；首次会自动用 swiftc 编译 macos_ui.swift 为本地桥接程序，纯 Accessibility(UIA) 导航，不截图、不 OCR。
-3. 用 Read 读同目录 claim_run.log，不要只看退出码。结论只取 SUCCESS / ALREADY_DONE / FAILED 之一，并附证据（T1 按钮状态、T2 数值、macOS 看 [evidence] 行、路径序号）。
+3. 用 Read 读同目录 claim_run.log，不要只看退出码。结论只取 SUCCESS / ALREADY_DONE / FAILED 之一，并附证据（T1 按钮状态、T2 数值、macOS 看 [evidence] 行）。
 4. 运行 scripts/t2_check.py 复核：Windows 输出 [T2] (天数, 分数)，macOS 输出 [balance] 与 [T2] (None, 余额)；领取成功应为 +100。
-5. 「没找到立即领取 / Claim」不等于「今日已领」，一律按 S3 处理并换路径重试。若最终 FAILED，按 skill 第六节诊断决策树排查后重试。
+5. 「没找到立即领取 / Claim」不等于「今日已领」，一律按 S3 处理并换路径重试。若最终 FAILED，按诊断决策树排查后重试。
    脚本返回 SESSION_LOCKED 表示锁屏等环境阻塞，不要反复重试，如实报告并建议改到用户在场时段。
 ```
 
-用户给了别的时间 → 把 `BYHOUR`/`BYMINUTE` 换成那个时间。
+用户给了别的时间 → 只改 `BYHOUR`/`BYMINUTE`（RRULE 用本地时区，不要换算 UTC）。
 
-**三个必须知道的约束**：
+**两个硬约束**：① WorkBuddy 客户端必须处于运行状态，客户端退出就不触发；② **机器必须未锁屏**——凌晨时段几乎必然撞锁屏，100% 领不到。推荐保持 `09:05`，并排在用户大概率开着电脑的时段。
 
-1. **RRULE 用的是本地时区**，`BYHOUR=9` 就是用户本机的 9 点，**不要**手动换算成 UTC。
-2. **WorkBuddy 客户端必须处于运行状态**，任务到点才会触发；客户端关掉就不跑。
-3. **⚠️ 机器必须在未锁屏状态**（2026-10-22 实测踩坑，见步骤 0.5）。
-   把定时任务排在凌晨（00:00–06:00）几乎必然撞上锁屏，届时**100% 领不到**——
-   表现是「OCR 读得到画面，但点击永远无效」，很容易被误诊成脚本 bug 而反复空跑。
-   **推荐 `BYHOUR=9` / `BYMINUTE=5`**。
-   所以别把时间定在用户不太可能开着电脑的时段（默认 09:05 是折中值），并在回报时提醒这一点。
+建完后用 `automation_update` 的 `mode:"view"` 复核一次再回报。
 
-建完后**用 `automation_update` 的 `mode:"view"` 复核一次**（确认 `rrule`、`status`、`skills` 都落对了），再回报。
+### 第 3 步：一句话回报
 
-#### 第 3 步：一句话回报（不要长篇）
+> 已装好 skill，并创建了每天 09:05 的自动领取任务（可在侧边栏「自动化」里改时间或停用）。Windows 需 2 个 pip 包，macOS 零 pip 依赖、首次自动编译本地桥接程序。注意任务只在客户端开着且未锁屏时才会跑。
 
-> 已装好 skill，并创建了每天 09:05 的自动领取任务（可在侧边栏「自动化」里改时间或停用）。Windows 需 2 个 pip 包，macOS 零 pip 依赖、首次自动编译本地桥接程序。注意任务只在 WorkBuddy 客户端开着且未锁屏时才会跑。
+**唯一可以不建任务的情况**：用户明确说「只安装」「先别建定时任务」。此时补一句：需要时说「每天自动领积分」即可创建。
 
-### 唯一可以不建任务的情况
+## 一、目的与架构
 
-用户明确说「只安装」「先别建定时任务」。此时回复里要补一句：需要时说「每天自动领积分」即可创建。
+在 Windows 与 macOS 桌面客户端上无人值守领取每日 100 通用积分，用状态证据（而非退出码）判定真实结果。用户不需要改配置、不需要知道自己机器的分辨率或用户名。
 
-## 目的
+| 平台 | 入口 | 导航/取证 | 依赖 |
+|------|------|-----------|------|
+| Windows 10/11 | `scripts/claim_gui_final.py` | UIAutomation + Windows OCR（`ocr_winrt.ps1`，系统自带引擎） | `pywin32`、`Pillow` |
+| macOS | `scripts/claim_macos.py` | **纯 Accessibility(UIA)**，AX 节点直读文本，**不截图、不 OCR** | 零 pip 依赖；`macos_ui.swift` 首次运行自动编译 |
 
-在 **Windows 与 macOS** 桌面客户端上无人值守领取每日 100 通用积分，并用状态证据（而非退出码）判定真实结果。
+- 统一入口 `scripts/claim.py` 按系统分发；两端共用 `scripts/claim_core.py` 判定词表（Windows 先判 claim，macOS 因 "Claimed today" 含 "Claim" 使用 done_first）。
+- **双语词表**：领取（立即领取 / 即领取 / Claim / Claim now）、已领（今日已领 / 已签到 / Claimed / Already claimed）、余额（积分余额 / Credits Balance）、入口（Buddy加油站 / Buddy Station）。入口与轮播点按控件结构识别，不依赖语言。
+- **轮播卡对策（两端一致）**：积分面板是自动轮播的活动卡弹窗，「领取/已领」只出现在第 1 张卡上，不锁卡会把"转走了"误读成 UNKNOWN。Windows 在判定前与每次点击后用 UIA Invoke 第 1 个轮播点锁卡（`lock_card1`）；macOS 每次判定前重锁第 1 张卡（`judge`）。
+- **数值兜底**：文本证据读不到时，两端都用数值增量判 SUCCESS——Windows：已领天数 +1 / 累计分数 +100；macOS：积分余额增量 ≥90。
 
-本 skill 的设计目标：用户装上后说一句「帮我领积分」就能成功 —— 不需要用户改配置、不需要知道自己机器的分辨率或缩放、不需要知道自己的用户名。
+## 二、判定标准（唯一权威）
 
-### 平台与复用（重要）
+判定只依据状态证据。**绝不依据脚本退出码、绝不依据「已发出点击动作」、绝不依据「没找到按钮」。**
 
-- 统一入口 `scripts/claim.py` 按系统分发；两个平台共用 `scripts/claim_core.py` 的判定词表与状态匹配（Windows 先判 claim，macOS 因 "Claimed today" 含 "Claim" 使用 done_first）。
-- **macOS 词表中英双语**：领取（立即领取 / Claim / Claim now）、已领（今日已领 / 已签到 / Claimed / Already claimed）、余额（积分余额 / Credits Balance）、入口（Buddy加油站 / Buddy Station）；入口与轮播点按 AX 结构识别，不依赖语言。
-- **轮播卡对策（两端一致）**：积分面板是自动轮播的活动卡弹窗，「领取/已领」只出现在第 1 张卡上，不锁卡就会把"转走了"误读成 UNKNOWN。Windows 主路径在判定前与每次点击后用 UIA Invoke 第 1 个轮播点锁卡（`lock_card1`，与路径 U 的 `switch_card1` 同原理）；macOS 在每次判定前重锁第 1 张卡（`judge`）。文本证据读不到时，两端都用数值增量兜底判 SUCCESS（Windows：+1 天/+100 分；macOS：余额 +100）。
-- Windows：`claim_gui_final.py`，pywin32 + UIAutomation + Windows OCR，保留原有自愈路径。
-- macOS：`claim_macos.py`，**纯 Accessibility(UIA)**——判定与证据全部来自 AX 节点文本，不截图、不 OCR；点击后若「已领」文案不在 AX 文本上，用**余额增量 ≥90** 兜底判 SUCCESS（T2 权威证据）；`macos_ui.swift` 首次运行自动编译，不入库编译产物。
-- 产物：两端都有 `claim_run.log`；Windows 另有 `claim_pre.png` / `claim_result.png` / `claim_diag.png` 截图证据，macOS 只有日志（AX 证据行 `[evidence]`）。
-- 版本号从 1.0.0 起算；此前本地迭代不计入版本，也不单独提交。
-
-## 何时使用
-
-- 用户要求「领取 WorkBuddy 每日积分 / 签到 / 领 100 积分 / Buddy加油站」
-- 用户要设置每天自动领取
-- 之前的领取失败或结果可疑，需要诊断
-- 用户询问「今天积分领了吗」
-
-## 最高原则（不可违背）
-
-**`FAILED` 是 agent 自己没搞定的同义词，不是可以交差的输出。** 必须自我诊断、换路径重试，直到达成真实终态。绝不允许把「没领到 / 没找到」作为结论甩给用户。
-
-## 一、「正确领取」的唯一判定标准
-
-判定只依据状态证据。**绝不依据脚本退出码，绝不依据「已发出点击动作」，绝不依据「没找到按钮」。**
-
-### 证据分级
-
-| 级别 | 内容 | 说明 |
+| 证据级别 | 内容 | 说明 |
 |------|------|------|
-| **T0 无效** | 脚本退出码、`UNKNOWN`、「未找到入口」、「已发出点击」 | 禁止据此下任何结论 |
-| **T1 状态跃迁（主判据）** | 同一位置「立即领取」→ 点击 → 变「今日已领」且可点按钮消失 | S1→S2 达成 ⇒ `SUCCESS`；初始即 S2 ⇒ `ALREADY_DONE` |
-| **T2 数值证据（最强，读到即采信）** | 「已领 N 天」「累计领取 N×100 分」在点击前后 +1 天 / +100 分 | 面板路径可稳定读到 |
+| **T0 无效** | 退出码、UNKNOWN、「未找到入口」 | 禁止据此下任何结论 |
+| **T1 状态跃迁（主判据）** | 「立即领取」→ 点击 → 「今日已领」且可点按钮消失 | S1→S2 ⇒ `SUCCESS`；初始即 S2 ⇒ `ALREADY_DONE` |
+| **T2 数值证据（最强）** | 已领天数 +1 / 累计分数 +100 / 余额 +100 | 读到即采信 |
 
-历史实测样本：`已领 0 天 / 累计 0 分` → `已领 1 天 / 累计 100 分`。
+**三态判定**（每次读屏必须归到其一）：
 
-### 三态判定（每次读屏必须归到其一）
+- **S1 可领取**：有可点的「立即领取 / Claim」→ 点击它
+- **S2 已领取**：有「今日已领 / Claimed」**且无可点按钮**
+- **S3 画面不对**：两者都看不到 → **这是导航失败，不是结果** → 换路径重试，严禁当作结论回报
 
-- **S1 可领取**：有可点的「立即领取」→ 点击它
-- **S2 已领取**：有「今日已领 / 已领取」**且无可点按钮**
-- **S3 画面不对**：两者都看不到 → **这不是结果，是导航失败** → 换路径重试，严禁回报结论
-
-> ⚠️ **头号陷阱**：「没找到『立即领取』」**≠**「今日已领」。只有「看到已领字样」**且**「没有可点按钮」才算 S2；两者皆无 = S3 = 重试。
+> ⚠️ **头号陷阱**：「没找到『立即领取』」**≠**「今日已领」。两者皆无 = S3 = 重试。
 
 **幂等性**：每日领取服务端幂等，重复点击不会多领也不会扣分，「重试到成功」绝对安全。
 
-## 二、执行步骤
+## 三、执行步骤
 
-### 步骤 0：环境确认（先做，别跳）
+1. **环境确认**：WorkBuddy 桌面客户端在运行（不是浏览器，网页版没有签到入口）。若无窗口，最多等 20 分钟，仍无则启动客户端。
+2. **依赖**：Windows 先检测 `python -c "import win32gui,PIL; print('CORE_DEPS_OK')"`，缺则 `pip install pywin32 Pillow`（OCR 用系统引擎，不需要 rapidocr/onnxruntime 那一套；系统报「OCR 不可用」时添加中文语言包并勾选 OCR）。macOS 无依赖。**一律用 WorkBuddy 自带 Python，不新建 venv。**
+3. **主领取**：`python <skill目录>/scripts/claim.py`。读 `claim_run.log`，**不要读退出码**。关键行：
 
-确认 WorkBuddy 桌面客户端在运行（**不是浏览器**，浏览器里的同名网页没有签到入口）：
+   ```
+   CLAIM_ACTION=CLICKED (第 N 次)   ← 真的点了
+   CLAIM_STATUS=SUCCESS             ← T1 达成
+   CLAIM_STATUS=ALREADY_DONE        ← 初始即 S2
+   CLAIM_STATUS=UNKNOWN             ← S3，必须重试，不可结案
+   [evidence] ...                   ← macOS 的 AX 文本证据行
+   ```
 
-```bash
-tasklist | grep -i workbuddy
-```
+4. **T2 复核**：`python <skill目录>/scripts/t2_check.py`。Windows 输出 `[T2] (days, points)`，macOS 输出 `[balance]` 与 `[T2] (None, 余额)`。与上一日对比应 **+1 天 / +100 分 / 余额 +100**。
+5. **结论**：只输出 `SUCCESS` / `ALREADY_DONE` / `FAILED` 之一，附证据。
 
-若无窗口（可能被夜间清理任务关掉了）：每 60s 复查，最多等 20 分钟；仍无则尝试启动 WorkBuddy 客户端本体。
+**快路径（仅 Windows）**：首次跑通后成功坐标固化到 `claim_fastpath.json`（~40s → ~12s）。它只省「定位」不省「判定」，判定始终走同一套 T1/T2；缓存损坏 / 窗口尺寸差 >80px / 连续 2 次校验失败都会自动回退完整流程。强制重新探测：删掉该 json 即可。
 
-### 步骤 1：确认依赖，缺失则安装
+## 四、环境阻塞与自动回退（Windows）
 
-**核心依赖（仅 2 个包，约 15MB，秒级装完）**：
+| 状态码 | 现象 | 处置 |
+|--------|------|------|
+| `SESSION_LOCKED` | 前台窗口是 `Windows Default Lock Screen`，OCR 正常但点击全部无效（PrintWindow 走窗口消息不受锁屏影响，会误判「看得见点不动」） | **不要重试**，改任务时间到用户在场时段；或「锁屏即跳过、次日补领」 |
+| `NO_INPUT_DESKTOP` | 进程在非交互桌面，`SendInput` 返回成功但输入被丢弃（决定性判据：记事本 + PrintWindow 像素差 ≤3000） | **脚本自动转路径 U（UIA 无障碍通道）**，不要手工重试、不要让用户手动补领 |
 
-```bash
-python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple pywin32 Pillow
-```
+**路径 U**：Chromium 的 UIA 树在非交互桌面下完全可用。账户行 / 「Buddy加油站」菜单项 / 卡内「立即领取」按钮都能不经过鼠标触发（`Invoke` 与 `LegacyIAccessible.DoDefaultAction` 都要试——不同控件暴露的 pattern 不一致）。
 
-**OCR 用 Windows 系统自带引擎**（Windows.Media.Ocr，Win10/11 内置中文支持，
-经 `scripts/ocr_winrt.ps1` 调用，零 pip 依赖，实测 ~1.4s/次）——
-**不需要装 rapidocr / onnxruntime / opencv 那一整套 250MB 的包。**
+⚠️ **UIA 窗口定位**：绝不能按「名字含 WorkBuddy」找窗口——浏览器里的同名网页会排在客户端前面导致整棵树指错。必须用 `find_window()`（按 exe 路径排除浏览器）→ `ControlFromHandle`。
+⚠️ **AX 树就绪判据**：客户端在 UIA 根里可能是无名 PaneControl，用深层命名节点数 ≥25 判定。
+⚠️ **限制**：Windows 计划任务（`schtasks`）通道里 UIA 根节点不含客户端、`WM_GETOBJECT` 拿不到 AX 树——计划任务通道无法领取。本 skill 的自动化任务由 WorkBuddy 客户端自身调度，跑在 UIA 可用的上下文里。
 
-鼠标/键盘/滚轮走纯 ctypes（`SendInput`），抓屏走 GDI BitBlt / PrintWindow —— **零额外依赖**。
-
-> 已删除全部可选降级分支（pyautogui / mss / rapidocr 等），仅保留唯一路径。
-> 若某台机器报「Windows 系统 OCR 不可用」：
-> 系统设置 → 时间和语言 → 语言 → 添加「中文(简体)」语言包（勾选 OCR）。
-
-**先检测再安装**（避免重复下载）：
-
-```bash
-python -c "import win32gui,PIL; print('CORE_DEPS_OK')"
-```
-
-看到 `CORE_DEPS_OK` 就够开工了。若报缺包，只装缺的那个（命令同上，换个包名）。
-
-> 用 Python 3.10+ 均可（脚本无版本特有语法）。**不要新建 venv**，除非用户明确要求隔离。
-
-### 步骤 2：运行主脚本
-
-```bash
-python <skill目录>/scripts/claim_gui_final.py
-```
-
-脚本会自行完成：窗口定位 → DPI 适配 → **快路径（若有缓存）** →（未命中则）UI 复位 → 渲染层探针 → 路径 1→2→3 依次尝试 → 点击 → 回读强校验。
-
-**读日志，别读退出码。** 关键输出行：
+## 五、客户端 UI 结构（先读这节，否则会误解脚本行为）
 
 ```
-CLAIM_ACTION=CLICKED (第 N 次)   ← 真的点了
-CLAIM_STATUS=SUCCESS             ← T1 达成
-CLAIM_STATUS=ALREADY_DONE        ← 初始即 S2
-CLAIM_STATUS=UNKNOWN             ← S3，必须重试，不可结案
-```
-
-### 步骤 0.5：锁屏前置检查（夜间/无人值守必读）
-
-**定时任务在凌晨/夜间运行时，机器大概率处于锁屏状态，这是本skill 唯一无法自愈的阻塞。**
-
-锁屏时的典型症状（2026-10-22 实测）：
-
-| 现象 | 说明 |
-|---|---|
-| 整屏 OCR 完全正常 | `PrintWindow` 走窗口消息，**不受锁屏影响** |
-| 探针「重绘像素差 = 0」 | `SendInput` 点击落在锁屏窗口上，**永远进不了应用** |
-| 脚本反复杀 renderer 自愈 | 白干，每轮 30s，还可能把客户端搞挂 |
-| `置前: 失败` | `SetForegroundWindow` 被锁屏窗口挡住，ALT trick / AttachThreadInput 均无效 |
-
-**判定方法**（一行）：
-
-```python
-u = ctypes.windll.user32
-buf = ctypes.create_unicode_buffer(256)
-u.GetWindowTextW(u.GetForegroundWindow(), buf, 256)
-locked = "Lock Screen" in buf.value   # 锁屏时前台是 'Windows Default Lock Screen'
-```
-
-脚本已内置 `session_locked()` 前置守卫，命中即返回 `SESSION_LOCKED` 并秒退（不再空转30s×N）。
-**遇到这个状态码不要重试** —— 它不是 bug，重试一万次也一样。
-
-**正确处置**：把定时任务时间改到**用户在场、机器已解锁**的时段（推荐 `09:05`），
-或改用「锁屏即跳过、次日补领」策略。积分是**每日一次、服务器幂等**的，
-晚几个小时领不会损失任何东西，但**锁屏下永远领不到**。
-
-### 步骤 0.6：非交互桌面检查（与锁屏同级的环境阻塞）
-
-> **🔴 2026-10-23 更新：非交互桌面已不再是死路 —— 改走 UIA 通道可正常领取。**
->
-> 此前本 skill 认定「非交互桌面 = 无解，必须用户手动跑」。**这个结论被推翻了**：
-> Chromium 的 **UIA 无障碍树**在非交互桌面下**完全可用**，
-> 账户行 / 账户菜单项 / 卡内「立即领取」按钮都能 `GetInvokePattern().Invoke()` 触发，
-> **不经过鼠标坐标、不经过 SendInput**，因此不受桌面隔离影响。
->
-> 实测：2026-10-23 09:13 自动化子进程（非交互桌面，SendInput 差值 0），
-> 经 UIA 通道成功完成当日领取，状态从「立即领取」变为「今日已领取」，
-> 之后三轮独立复核一致。**脚本已内置该回退通道（路径 U）**：
-> `input_injectable()` 判为 False 时自动转 UIA，不再直接放弃。
->
-> 下面是原诊断信息，保留作为背景（判定方法仍有效，用于说明「鼠标路径为何不可用」）。
-
-**比锁屏更隐蔽的一种失败：进程跑在非交互桌面上，键鼠输入根本注入不进去。**
-
-2026-10-22 实测症状（自动化任务里出现，交互会话里跑同一个脚本却正常）：
-
-| 检查项 | 结果 | 说明 |
-|---|---|---|
-| `SendInput` 返回值 | **1（成功）** | 骗人的 —— 事件被系统丢弃了 |
-| `GetLastError()` | 0 | 同上 |
-| `SetCursorPos` | 光标确实移动 | 但那只是移动，不投递点击 |
-| `SetForegroundWindow` | **成功** | 前台窗口真的切到了 WorkBuddy |
-| `WindowFromPoint` | 正确命中 WorkBuddy | 命中链没问题 |
-| `GetGUIThreadInfo` | active/focus 都对 | 焦点没问题 |
-| **PrintWindow + OCR** | **完全正常** | 窗口消息绕过了桌面隔离 |
-| 探针像素差 | **恒为 0** | 点击进不去 |
-| **`notepad` 收键盘** | **收不到** | ← **决定性证据** |
-
-**决定性判据**：开一个记事本，`SendInput` 敲两个字符，然后**用 `PrintWindow` 抓记事本自身**
-看像素差 —— 差值 ≤3000 即输入没送达。
-
-> ⚠️ **绝不能用「屏幕区域截图」判断**（2026-10-23 实踩，差点误判）：
-> 自动化子进程自己的 cmd 控制台窗口常常正好盖在目标区域上，
-> 控制台内容变化（命令回显、滚动）会产生几千点像素差，
-> 让人得到「INPUT WORKS」的**假阳性**。
-> 实测就因此错判过一次：屏幕截图差值 7905 判为成功，
-> 而同一时刻 `PrintWindow` 证据显示记事本光标仍停在「第1行，第1列」、差值 0。
-> **`PrintWindow` 走窗口消息，不受遮挡影响，才是可信证据。**
-
-脚本已内置 `input_injectable()` 守卫：先比桌面**名字**（快速前置），
-再做上述**功能法实测**（决定性判据）。
-
-> **判据演进史（都是实测踩出来的，别退回旧写法）**：
-> 1. 最早比桌面**句柄** `inp != cur` —— **恒为假阳性**。`OpenInputDesktop()` 每次调用都
->    新建句柄，即使指向同一个桌面句柄值也不同（实测 Default 桌面：412 vs 492，名字都是 `Default`）。
->    结果脚本在注入正常时也会秒退报 `NO_INPUT_DESKTOP`。
-> 2. 改比桌面**名字** —— 修掉上述假阳性，但名字一致只是**必要条件**，不代表输入真能投递。
-> 3. 现在用**功能法实测**（记事本 + `PrintWindow`）—— 唯一可信判据。
-
-> **与锁屏的区别**（务必分清，处置完全不同）：
-> - `SESSION_LOCKED`：前台窗口是 `Windows Default Lock Screen` → **等用户解锁即可**。
-> - `NO_INPUT_DESKTOP`：前台窗口是真实应用，但功能法实测输入送不到任何应用 → **鼠标路径不可用**，
->   但**UIA 路径可用**（脚本会自动转路径 U 完成领取，不要手工重试、不要让用户手动补领）。
->
-> ### 路径 U：UIA 无障碍通道（鼠标注入不可用时的唯一可行路径）
->
-> | 环节 | UIA 操作 | 实测证据 |
-> |------|----------|----------|
-> | 打开面板 | 账户行 `MenuItemControl` → `Invoke`；菜单项「Buddy加油站」→ `LegacyIAccessible.DoDefaultAction` | 均成功，面板打开 |
-> | 锁定领取卡 | 面板是**轮播卡**（多张活动卡自动轮转），「立即领取」只在第 1 张「Buddy加油站」卡上。UIA 能拿到 4 个 7×7 的轮播点 `ButtonControl`（名字 = Buddy加油站/活动通知/活动通知/成长计划），**Invoke 第 1 个**即锁定该卡 | 锁定后卡面 OCR 稳定读出 `Buddy加油站 \| 每日可领100积分 \| 今日已领取` |
-> | 领取 | 卡内 `ButtonControl`「立即领取」→ `Invoke` | 状态跃迁为「今日已领取」 |
-> | T2 复核 | 账户菜单内「积分余额 N」复合文本，UIA 直接读原文（OCR 会把 `14,356.12` 读错） | `积分余额 14,356.12 刷新 购买积分` |
->
-> ⚠️ **轮播是关键坑**：直接抓面板会拿到正在轮转的任意一张卡（积分包 / 1024造物 / 做任务赢积分），
-> 读到的可能是别的活动，根本没有领取按钮。**必须先 Invoke 轮播点切到卡 1 再读状态。**
->
-> ⚠️ `LegacyIAccessible` 与 `Invoke` 都要试：Chromium 对不同控件暴露的 pattern 不一致
-> （账户行吃 `Invoke`，「Buddy加油站」菜单项吃 `LegacyIAccessible`）。
->
-> ⚠️ 卡片区域固定在侧栏底部 `CARD=(90,770,390,920)`（屏幕坐标），OCR 该区可读出卡面文案。
-
-> ⚠️ **UIA 窗口定位的致命坑（2026-10-23 实测）**：
-> **绝不能按「名字含 WorkBuddy」找窗口**。用户开着 Edge 浏览 WorkBuddy 网页时，
-> 那个网页标题是「WorkBuddy - 个人中心 - Microsoft Edge」，
-> ClassName 同为 `Chrome_WidgetWin_1`，在某些遍历顺序下会**排在客户端前面**，
-> 导致整个 UIA 树指到浏览器上 —— 症状是「树深 78、账户行完全找不到」，
-> 看起来像「UIA 通道不可用」，其实是**指错窗口**。
-> 必须用 `G.find_window()`（已按 exe 路径排除浏览器）拿 hwnd → `uia.ControlFromHandle(hwnd)`。
->
-> ⚠️ **AX 树的就绪判据**：不能用「顶层子节点是否有名字」——
-> 客户端在 UIA 根里可能是**无名** PaneControl，顶层检查会永远判为未就绪。
-> 用**深层命名节点数 ≥ 25**（`_deep_count`）判定。
->
-> ⚠️ **Windows 计划任务通道的已知限制**：在 `schtasks /IT` 上下文里，
-> UIA 根节点的子窗口列表**根本不含 WorkBuddy 客户端**（只有 Edge），
-> 且向客户端发 `WM_GETOBJECT`（扫了 10 个 lParam）也拿不到 AX 树
-> （`ControlFromHandle` 能拿到窗口但 `GetChildren()` 恒为 0）。
-> → **计划任务通道无法用 UIA 领取**，这是与本自动化进程环境的独立差异。
-> 本自动化（由 WorkBuddy 客户端自身调度）跑在 UIA 可用的上下文里，路径 U 实测可行。
-
-### 步骤 0.7：Windows 计划任务（唯一可用的无人值守通道）
-
-若要让领取**真正无人值守**，用 `schtasks` 而不是 WorkBuddy 自动化：
-
-```bat
-::注意 /TR 不经过 shell，重定向无效，必须包一层 .bat
-schtasks /Create /TN "WB签到领取" /TR "<bat路径>" /SC DAILY /ST 09:05 /IT /F
-```
-
-- `/IT` = 仅在用户已登录时以交互令牌运行（**关键**，否则必然落入非交互桌面）。
-- 计划任务同样**不能改变输入注入的归属**：实测 2026-10-23 凌晨，
-  连`/IT` 任务里输入照样送不到应用（`PrintWindow` 差值 0）。
-  **能否领取最终取决于那一刻用户是否真的在电脑前用鼠标键盘**，而不是调度方式。
-- 若已有计划任务指向一个**不存在的脚本**，它会静默返回 `2`（文件未找到），
-  看起来「每天都在跑」实则从未执行 —— 排查时先确认被调用的文件真的存在。
-
-### 步骤 3：T2 双证复核（强烈建议）
-
-```bash
-python <skill目录>/scripts/t2_check.py
-```
-
-输出 `[T2] (days, points)`，例如 `[T2] (13, 1300)`。与上一日对比应 **+1 天 / +100 分**。
-
-这是**唯一权威读数**，务必执行。若 T2 不可得（面板打不开），至少要有 T1 截图前后对比。
-
-### 关于快路径——它会自动变快，无需用户做任何配置
-
-**首次**在某台机器上跑通后，脚本会把该机器**实测的成功坐标**固化到脚本同目录的
-`claim_fastpath.json`，之后每次直接复用：
-
-| | 耗时（实测） | 说明 |
-|---|---|---|
-| 首次（完整流程） | ~40s | 探测账户行、菜单项，多次区域 OCR |
-| 之后（快路径） | **~12s** | 直接复用坐标 + 窄条 OCR 校验 |
-
-**它为什么是安全的**（这是设计重点，向用户解释时可以强调）：
-
-1. **快路径只省「定位」，不省「判定」** —— 面板状态仍用与完整流程**完全相同**的
-   T1/T2 标准判定，不存在"快路径放松了校验"。
-2. **点账户行后必须校验菜单真的弹出来了** —— 坐标一旦点偏可能落到别的菜单项上，必须拦。
-3. **任一步不符预期 → 立即判失效 + 回退完整流程**。缓存只加速，绝不成为单点故障。
-   实测：注入坏坐标 → 检出失效 → 回退完整流程成功 → **自动重新固化正确坐标**。
-
-自动失效/自愈规则：
-
-| 情况 | 行为 |
-|---|---|
-| 缓存文件缺失 / 损坏 / schema 不符 | 静默忽略，走完整流程 |
-| 窗口尺寸与固化时差 > 80px | 本次不用缓存（成功后按新尺寸重新固化） |
-| 单次校验失败 | fail_streak+1，本次回退完整流程 |
-| 连续 2 次失败 | 删除缓存，回到完整流程重新探测 |
-| 任何一次成功 | 重新固化（fail_streak 自动清零） |
-
-**排查**：若要强制重新探测，直接删除脚本同目录的 `claim_fastpath.json` 即可。
-
-### 步骤 4：结论
-
-只输出三者之一：`SUCCESS` / `ALREADY_DONE` / `FAILED`，附证据。
-
-### OCR 兜底路径补丁（路径 U 不可用时的 OCR 全流程，2026-10-21 真机验证）
-
-> - **入口匹配放宽**：菜单前缀图标让 OCR 吃字（「Buddy加油站」→「@」ddy加油站」）→ 入口匹配用「加油站」子串，「期/结束」排除面板标题。
-> - **领取按钮容错**：豆子图标使按钮被读成「豆即领取」→ 匹配用 `KEY_CLAIMS`（含「即领取」）；「每」→「莓」已入 `_CONFUSABLE`。
-> - **几何分界**：领取卡片按钮 x≈322、聊天区文本 x≥661（1942 宽窗口）→ `panel_region` 锚点与按钮搜索限定左列（侧栏宽+250），聊天区同名文本天然排除。
-> - **弹窗形态**：点「Buddy加油站」后是 4~5 条、自动轮转的活动卡弹窗（即路径 U 所述「轮播卡」），OCR 路径用滚动+找「领取积分/每日可领」兜底。
-> - **数值复核**：`scripts/balance_check.py` 读账户菜单「积分余额」（OCR 数字偶发糊读，内置重试 3 次）；路径 U 可用时 UIA 直读原文更准。
-
-## 三、客户端 UI 结构（**先读这一节**，否则会误解脚本行为）
-
-实测（客户端 5.7.7，截图 + OCR 双重验证）确认的积分入口结构：
-
-```
-侧栏底部：  ...空间(19) / <任务项> / 「<用户名>」  [🔔] [💬]      ← 没有任何积分卡片
+侧栏底部：  ...空间(19) / <任务项> / 「<用户名>」  [🔔] [💬]      ← 没有任何常驻积分卡片
                     ↓ 点击账户行
-账户菜单（自上而下）： 套餐 / 积分余额 / [升级套餐]
-                      **Buddy加油站**（每日领积分）   ← 积分入口
-                      去邀约 / 成长计划
-                      设置 / 外观 / 记忆与进化 / 意见反馈 / 检查更新 / 退出登录
+账户菜单：   套餐 / 积分余额 / [升级套餐]
+             Buddy加油站（每日领积分）   ← 积分入口
+             去邀约 / 成长计划 / 设置 / 外观 / 记忆与进化 / 意见反馈 / 检查更新 / 退出登录
                     ↓ 点击「Buddy加油站」
-积分面板（覆盖在侧栏下半部）：
-                      Buddy应用 / 100 / 每日可领通用积分
-                      已领N天 / 累计领取N分            ← T2 证据
-                      Buddy加油站·N期   N/N结束
-                      [立即领取]  或  [今日已领] [体验Buddy应用]
+积分面板：   Buddy应用 / 100 / 每日可领通用积分
+             已领N天 / 累计领取N分            ← T2 证据
+             Buddy加油站·N期   N/N结束
+             [立即领取]  或  [今日已领] [体验Buddy应用]
 ```
 
-⚠️ **三处常见误解（都已被实测推翻，请勿沿用）**：
+- 所谓「卡片」是点击账户行后弹出的**覆盖层**，不是侧栏常驻元素；账户行与任务列表是两个互不相干的控件。
+- 账户行用**纯几何定位**（侧栏 x 带 ∩ 距底边 <0.09H ∩ 位于面板锚点下方），不猜姓名格式。
+- 面板是 4~5 张**自动轮播**的活动卡，「立即领取」只在第 1 张「Buddy加油站」卡上。
 
-1. **侧栏底部并没有一张常驻的积分卡片。** 底部只有账户行 + 两个图标（通知 / 反馈）。
-   所谓「卡片」是**点击账户行后弹出的覆盖层**，不是侧栏的常驻元素。
-2. **任务列表长短与积分卡片无关。** 账户行和任务列表是**两个互不相干的控件**，
-   不存在「任务列表把卡片挤出视口」这回事。
-3. **不要按姓名格式去识别账户行。** 用户可能用纯英文名、纯中文名、邮箱、表情符号……
-   脚本改用**纯几何定位**（见下）。
+## 六、Windows 硬约束（改脚本必须守住）
 
-## 四、脚本的路径设计（理解它，才能修它）
+1. **抓窗口用 `PrintWindow(PW_RENDERFULLCONTENT=2)`**，不用屏幕区域截图——置前常失败，屏幕截图会抓到浏览器/微信，既假成功也假失败。
+2. **解析面板必须限定在面板区域内**（`panel_region()` 锚点反推矩形）：主对话区的历史汇报文本可能含同名「立即领取 / 今日已领」，且 OCR 分数更高，不限定区域会点错、T2 读到昨天的数字。
+3. **只点「立即领取」按钮**，不点「Buddy加油站·N期」标题（纯文字）。
+4. **账户菜单是 toggle**：已展开时再点会收起。判断展开与否只用菜单专属标记（积分余额 / 购买积分 / 去邀约 / 成长计划 / 退出登录），**不能用「Buddy加油站」**（它同时是菜单项和面板标题）。
+5. **收浮层用「移开鼠标 + Esc」**，且只用仅浮层才有的词判断（积分余额 / 购买积分 / 累计领取 / 体验Buddy应用），不能用「今日已领」。
+6. **最小化窗口用 `ShowWindowAsync(SW_SHOWNORMAL)` 还原**（`SW_RESTORE` 无效、有竞态），还原后校验 rect 不是 -32000 哨兵。
+7. **更新条是噪声源**：`新版本就绪 / 重启升级` 区域会吐出假阳性「立即领取」→ 用卡片纵带过滤；**绝对不要点「重启升级」**。
+8. **渲染层 wedged**（窗口正常但 renderer 挂死）→ PrintWindow 返回陈旧帧 → 假 ALREADY_DONE 漏领。探针点击后重绘像素差 <3000 即判定，杀 renderer 自愈（hwnd 会变，须重查）。
+9. **读画面之前先 `reset_ui_state()` 复位**——上一轮遗留的菜单/面板会污染抓帧，这是历史误诊的共同根因。
+10. **不依赖固定坐标**：按 exe 路径过滤窗口、按比例自适应几何、按文案锚点定位。
+11. **产物固定同名覆盖**，不按日期命名。
 
-脚本按稳定性排序尝试，**命中即返回**：
-
-| 路径 | 手段 | 证据强度 | 适用场景 |
-|------|------|----------|----------|
-| **0（最优先）** | **快路径：复用本机已固化的成功坐标** | **T1 + T2（与路径 1 同标准）** | 本机曾成功过（有 `claim_fastpath.json`） |
-| **1（主路径）** | **账户菜单 → Buddy加油站完整面板** | **T1 + T2（最强）** | 无缓存 / 缓存失效；唯一可靠入口 |
-| **2** | 直读侧栏底部区域 | T1 | 极少数版本/页面确实存在侧栏卡片时 |
-| **3** | 整屏 OCR 搜「立即领取」 | T1 | 面板/卡片位置未知 |
-
-**路径 0 与路径 1 的关系**：不是两套逻辑，而是「同一套逻辑，路径 0 跳过了找坐标的搜索」——
-两者最终都调用同一个 `claim_on_panel()` 做判定。所以**判定标准永远一致**。
-
-**为什么账户菜单排第一**：它是**唯一被实测确认的可靠入口**（见第三节）。
-侧栏卡片路径保留为兜底，因为不同客户端版本/页面形态可能确实渲染常驻卡片。
-
-## 五、必须遵守的硬约束（都是踩过的坑）
-
-1. **必须用 PrintWindow(PW_RENDERFULLCONTENT=2) 抓窗口自身内容**，不要用屏幕区域截图。
-   实测踩坑：客户端置前常失败（前台被 Edge 等占用），屏幕截图抓到的是浏览器和微信，据此判定必然出错 —— 这既会假成功也会假失败，是历史上所有误判的共同根源。
-
-2. **解析面板/卡片时，必须限定在面板区域内**。
-   面板打开时，主对话区可能正显示含「立即领取 / 今日已领 / 已领12天」的**历史汇报文本**，
-   其 OCR 分数（实测 0.92）**高于**面板真实读数（0.70–0.86）。
-   不限定区域 → 点到聊天消息上、T2 读到**昨天的数字**。
-   脚本用 `panel_region()`（面板专属锚点反推矩形）解决。
-
-3. **只点「立即领取」按钮**；不要点「Buddy加油站·N期」标题（那是纯文字，点了无效）。
-
-4. **账户菜单是 toggle**：已展开时再点会**收起**。
-   判断菜单是否展开，只能用**菜单专属**标记（「积分余额」「购买积分」「去邀约」「成长计划」「记忆与进化」「退出登录」）；
-   **不能用「Buddy加油站」** —— 它同时是菜单项与面板标题，用它判断会把「面板已开」误认成「菜单已开」，于是跳过点击、直接找菜单项，必然失败。
-
-5. **收浮层要「移开鼠标 + Esc」并用对标记**。
-   面板/卡片上常态存在「今日已领」「立即领取」，**不能**拿它们判断浮层是否已收（否则每次都误判未完、空按 Esc）。
-   只用**仅浮层才有**的词：积分余额 / 购买积分 / 累计领取 / 体验Buddy应用。
-
-6. **最小化窗口必须用 `ShowWindowAsync(SW_SHOWNORMAL)` 还原**。
-   最小化窗口的 `GetWindowRect` 返回 **-32000 哨兵**（本机 DPI 下 -21333），
-   直接截图会得到 237x39 的**假帧**，导致整轮跑飞。
-   ⚠ 实测：`win32gui.ShowWindow(SW_RESTORE)` 对最小化窗口**无效**；
-   `ShowWindowAsync(SW_RESTORE)` 与最小化动画有竞态、时灵时不灵；
-   **`SW_SHOWNORMAL` 稳定生效**。还原后必须校验 rect 不是哨兵值。
-
-7. **账户行用几何定位，不猜姓名格式**：
-   侧栏 x 带 ∩ **距底边 < 0.09H**（实测账户行 0.044H、其上方最近项 0.101H，2.3 倍间隔）
-   ∩ 位于面板锚点下方。纯几何判据与用户怎么起名无关。
-
-8. **卡片纵带过滤**：以卡片锚点求纵带，只认纵带内候选。
-   侧栏底部若出现「新版本就绪 / 更新日志 / 重启升级」更新条，该区域 OCR 会吐出**假阳性「立即领取」**且分数可能高于真按钮 → 会点错坐标。纵带过滤同时防止噪声**伪造 S2 → 假 ALREADY_DONE**。
-   ⚠️ **绝对不要点「重启升级」**（会重启客户端）。
-
-9. **渲染层 wedged（陈旧帧）**：窗口可见、消息循环正常，但 renderer 挂死 → PrintWindow 返回**上一天的帧**，可导致**假 ALREADY_DONE → 漏领**。
-   脚本用「探针点击后比对重绘像素差」检测（阈值 3000），判定 wedged 后杀 renderer 进程自愈（Electron 会自动重载；hwnd 会变，须重新查找）。
-
-10. **读画面之前先复位 UI 状态**。
-    上一轮遗留的菜单/面板会污染抓帧，导致错误推断（本项目历史上多次误诊的**真正根因**）。
-    脚本用 `reset_ui_state()` 先于一切读取执行。
-
-11. **不要依赖固定坐标**。窗口矩形、hwnd、屏位每次客户端重启都会变。脚本按 exe 路径过滤窗口、按比例自适应几何、按文案锚点定位。
-
-12. **产物固定同名覆盖**，不要按日期命名（历史教训：2 周堆积 97 张 PNG / 56MB）。
-
-13. **快路径（路径 0）的三条铁律**（改脚本时必须守住，否则会变成"某天突然永久失败"）：
-    - 只省「定位」，**绝不省「判定」** —— 必须复用 `claim_on_panel()`，不得另写一套放松的校验；
-    - 点账户行后**必须校验菜单真的弹出**（坐标点偏会落到别的菜单项上）；
-    - **任何异常都要能回退**。缓存永远只是加速器，不能成为单点故障。
-
-## 六、诊断决策树（失败时按此排查）
+## 七、诊断决策树（UNKNOWN / FAILED 时按此排查）
 
 ```
-脚本报 UNKNOWN
-├─ 日志里路径 1 未成功（无 [menu] 点击账户行）
-│   → 检查账户行能否识别（看日志有无 [menu] 未识别到侧栏底部账户行）
-│       └─ 识别不到 → 窗口是否最小化？rect 是否为 -32000？
-│       └─ 都不是 → 用 reset_ui_state 复位后重试；再不行打印全屏 OCR 看实际结构
-├─ 日志里 [menu] 报「未出现账户菜单」
-│   → 菜单是 toggle，可能被判为"已开"而跳过点击 → 检查 MENU_ONLY 标记是否命中
+UNKNOWN
+├─ 路径 1 未成功（无 [menu] 点击账户行）
+│   → 账户行识别不到：窗口最小化？rect 是 -32000？→ 还原重试
+│   → 还不行：reset_ui_state 后重试；再不行 dump 全屏 OCR 看真实结构
+├─ [menu] 报「未出现账户菜单」
+│   → 菜单是 toggle 被误判"已开"跳过点击 → 检查 MENU_ONLY 标记
 ├─ 面板开了但点不中按钮
-│   → 看是否命中了主对话区的同名文字 → 检查 panel_region 是否正确
+│   → 是否命中主对话区同名文字 → 检查 panel_region
 ├─ 探针像素差 < 3000
 │   → 渲染层 wedged → 看 [revive] 行是否成功重启 renderer
-├─ 日志显示连续多次「假成功」（点击后仍 S1）
-│   → 点击坐标被噪声抢走 → 检查卡片纵带是否生效、有无更新条
-└─ NO_WINDOW
-    → 客户端没开 / 被隐藏 → 脚本会自动 SW_SHOW；仍无则启动客户端
+├─ 连续多次「点击后仍 S1」
+│   → 坐标被噪声抢走 → 检查卡片纵带、有无更新条
+└─ NO_WINDOW → 客户端没开 → 自动 SW_SHOW，仍无则启动客户端
 ```
 
-## 七、设置每日自动执行
+`FAILED` 是 agent 自己没搞定的同义词，不是可以交差的输出——必须诊断、换路径重试。`SESSION_LOCKED` 除外（见第四节，重试无意义）。
 
-**安装时就要建（见第〇节），不需要用户再提一次。** 本节是补充说明与手工兜底。
+## 八、定时任务管理
 
-若用户是事后才想开自动（或安装时被跳过），或要改时间/停用：
+- **建/改**：`automation_update`，模板见第〇节；改时间只改 `BYHOUR`/`BYMINUTE`。
+- **停用**：`status` 设 `PAUSED`；**查看**：侧边栏「自动化」或 `mode:"list"`。
+- 自动化 prompt 必须自包含（写清 skill 名与脚本路径），因为运行时看不到创建它的对话。
 
-- **建/改**：用 `automation_update`，模板见第〇节第 2 步。改时间时只改 `rrule` 的 `BYHOUR`/`BYMINUTE`。
-- **停用**：把该自动化的 `status` 设为 `PAUSED`。
-- **查看**：侧边栏「自动化」里可见，也可用 `automation_update` 的 `mode:"list"`。
+## 九、文件与产物
 
-调度时间建议：**每天 09:05 之后**（客户端通常在整点后启动，留出启动时间），或凌晨 00:00 之后（日切后立即可领）。
+| 文件 | 说明 |
+|------|------|
+| `scripts/claim.py` | 跨平台统一入口（按系统分发） |
+| `scripts/claim_core.py` | 两平台共用判定词表与状态匹配 |
+| `scripts/claim_gui_final.py` | Windows 主领取脚本（自包含，含快路径、路径 U、全部自愈逻辑） |
+| `scripts/claim_macos.py` | macOS 主领取脚本（纯 Accessibility UIA） |
+| `scripts/macos_ui.swift` | macOS 系统框架桥接源码（windows/key/activate/axtree/axclickidx 五命令，首次运行自动编译，产物不入库） |
+| `scripts/ocr_winrt.ps1` | Windows 系统 OCR 调用器（零 pip 依赖） |
+| `scripts/t2_check.py` | T2 复核统一入口（macOS 自动转发到 t2_check_macos.py） |
+| `scripts/balance_check.py` | 账户菜单「积分余额」读数探针 |
+| `references/troubleshooting.md` | 历史故障模式与根因详录（排查疑难时读） |
 
-⚠️ **两个硬约束**（都容易被忽略）：
+运行产物（脚本同目录，固定同名覆盖，不会堆积）：
 
-1. **RRULE 用本地时区** —— `BYHOUR=9` 就是本机 9 点，不用换算 UTC。
-2. **WorkBuddy 客户端不在运行状态就不触发。** 自动化是本地调度的，客户端退出/机器休眠都不会跑。
-   因此不要盲信「已建任务 = 会自动领」，必要时把时间调到用户大概率开着电脑的时段。
+| 文件 | 平台 | 内容 |
+|------|------|------|
+| `claim_run.log` | 两端 | 本轮日志（覆盖，非追加） |
+| `claim_fastpath.json` | Windows | 快路径坐标缓存，删掉即强制重新探测 |
+| `claim_pre.png` / `claim_result.png` / `claim_diag.png` | Windows | 点击前 / 终态 / 失败诊断截图 |
+| `[evidence]` 日志行 | macOS | AX 文本证据（macOS 不产截图） |
 
-自动化任务的 `prompt` 里那条「运行 skill 脚本」的指令**必须是自包含的**（写清 skill 名与脚本相对路径），
-因为自动化运行时看不到创建它的那次对话。
+## 十、客户端改版后的维护
 
-## 八、参考文件与运行产物
+**判定标准（T1/T2、S1/S2/S3）永不改变，会变的只是文本锚点。** 改版排查顺序：
 
-- `scripts/claim.py` — 跨平台统一入口（按系统分发）
-- `scripts/claim_core.py` — 两平台共用判定词表与状态匹配
-- `scripts/claim_gui_final.py` — Windows 主领取脚本（自包含，含全部自愈逻辑）
-- `scripts/claim_macos.py` — macOS 主领取脚本（Accessibility UIA + 截图证据）
-- `scripts/macos_ui.swift` — macOS 系统框架桥接源码（首次运行自动编译，不入库二进制）
-- `scripts/ocr_winrt.ps1` — Windows 系统 OCR 调用器（零依赖 OCR 后端）
-- `scripts/t2_check.py` — T2 复核统一入口（macOS 自动转发到 t2_check_macos.py）
-- `references/troubleshooting.md` — 历史故障模式与根因详录（排查疑难时读）
-
-运行后会在脚本同目录产生（**固定同名覆盖**，不会堆积）：
-
-| 文件 | 内容 |
-|---|---|
-| `claim_fastpath.json` | **快路径缓存**（本机成功坐标）。删掉即强制重新探测 |
-| `claim_pre.png` / `claim_result.png` | 点击前 / 终态截图（T1 证据） |
-| `claim_diag.png` | 失败时的整屏诊断图 |
-| `claim_run.log` | 本轮运行日志（覆盖，非追加） |
-
-## 九、客户端改版后的维护指南
-
-**判定标准（T1/T2）永不改变，会变的是文本锚点与坐标。** 客户端改文案时只需更新下列常量：
+1. 手动走一遍 UI，确认入口是否还是「账户行 → 菜单 → Buddy加油站」；
+2. 入口/文案变了 → 跑一次全屏 OCR dump（Windows：抓帧 + `ocr_pil` 打日志）找新文案；
+3. 只改下列常量，**不改判定逻辑**；macOS 同步核对 `claim_core.py` 词表；
+4. 改完删掉 `claim_fastpath.json`（旧坐标已失效）。
 
 | 常量 | 当前值 | 用途 |
 |------|--------|------|
-| `KEY_CLAIM` | `立即领取` | 可点按钮文案 |
-| `KEY_DONES` | `今日已领` / `已领取` / `已签到` … | 已领状态文案 |
-| 账户菜单标记 | `积分余额` / `购买积分` / `去邀约` / `成长计划` / `记忆与进化` / `退出登录` | 判断菜单是否展开 + 定位菜单项 |
-| 面板锚点 | `Buddy加油站` + `期` / `每日可领通用积分` / `累计领取` | `panel_region()` 反推面板矩形 |
-| 浮层标记 | `积分余额` / `购买积分` / `累计领取` / `体验Buddy应用` | `reset_ui_state()` 判断残留浮层 |
+| `KEY_CLAIMS` | 立即领取 / 即领取（+Claim / Claim now） | 可点按钮文案 |
+| `KEY_DONES` / `MAC_DONES` | 今日已领 / 已签到（+Claimed / Already claimed） | 已领状态文案 |
+| 账户菜单标记 | 积分余额 / 购买积分 / 去邀约 / 成长计划 / 退出登录 | 菜单展开判断 + 菜单项定位 |
+| 面板锚点 | Buddy加油站 + 期 / 每日可领通用积分 / 累计领取 | `panel_region()` 反推矩形 |
+| 浮层标记 | 积分余额 / 购买积分 / 累计领取 / 体验Buddy应用 | `reset_ui_state()` 判断残留 |
+| `_CONFUSABLE` | 额→领 | OCR 形近字归一 |
+| `FASTPATH_SCHEMA` | 1 | 缓存格式版本，改结构时递增 |
 
-**改版排查顺序**：
-1. 先手动走一遍 UI，确认积分入口是否还是「账户行 → 菜单 → Buddy加油站」；
-2. 若入口变了，跑一次全屏 OCR dump（把整窗 OCR 结果打进日志），找到新的入口文案；
-3. 只改上表常量，**不要改判定逻辑**（T1/T2、路径兜底、区域限定这些是稳定的）；
-4. **改完记得删掉 `claim_fastpath.json`** —— 旧坐标已随改版失效，留着只会白跑一次快路径。
+**更新锚点前先拿真实画面**，不要凭猜测改字符串。
 
-其他相关常量：
+## 十一、输出要求
 
-| 常量 | 当前值 | 用途 |
-|------|--------|------|
-| `KEY_UPDATE_BAR` | `新版本就绪` / `重启升级` / `更新日志` | 更新条（噪声源） |
-| `_CONFUSABLE` | `{"额": "领"}` | OCR 形近字归一 |
-| `FASTPATH_SCHEMA` | `1` | 快路径缓存格式版本；改结构时递增（旧缓存自动作废） |
-
-**坐标类缓存与 UI 改版的关系**：`claim_fastpath.json` 里存的是坐标，
-UI 改版会**自动**触发失效回退（因为它有强校验），**不需要**手动兼容。
-但主动删一次能少走一轮弯路。
-
-**更新锚点的正确方法**：不要凭猜测改字符串，先**拿到真实截图**再改。
-
-```bash
-# 抓当前画面并 dump 全部 OCR 文本，看清真实文案
-python -c "
-import sys; sys.path.insert(0,'.')
-import claim_gui_final as G
-h=G.find_window()
-h=h[0][0] if isinstance(h[0],(list,tuple)) else h[0]
-G.activate(h)
-p,r=G.capture(h); p.save('diag.png')
-for x in G.ocr_pil(p,r[0],r[1]): print(f'({x[0]},{x[1]}) s={x[2]:.2f} {x[3]}')
-"
-```
-
-看 `diag.png` + OCR 输出，就能确认新文案，再改常量。
-
-**如果 UI 发生了结构性变化**（不只是文案）：
-1. 判定逻辑（T1/T2 三态、S1/S2/S3）**不需要动**
-2. 先确认 `reset_ui_state()` 能复位干净（避免在脏帧上推断 —— 这是历史上多次误诊的根因）
-3. 若积分入口变了，更新 `open_gas_panel()` 里的 `MENU_ONLY` 与「Buddy加油站」文案
-4. 若面板锚点变了，更新 `panel_region()` 的锚点词
-5. 在 `references/troubleshooting.md` 里补记新故障模式
-
-## 十、输出要求
-
-- 结论只取 `SUCCESS` / `ALREADY_DONE` / `FAILED` 之一
-- 必须附证据：T2 数值（`已领N天/累计N分` 前后对比）、T1 截图路径、逐轮走了哪些路径
-- `FAILED` 时额外给出：末次截图、OCR 全文、逐轮失败原因、下一步修复建议
-- **`FAILED` 不等于可以让用户手动补领** —— 它是 agent 还未搞定的标志，应继续诊断
+- 结论只取 `SUCCESS` / `ALREADY_DONE` / `FAILED` 之一，附证据（T2 数值前后对比、T1 状态、走了哪些路径）。
+- `FAILED` 时额外给出：日志关键行、逐轮失败原因、下一步修复建议。
+- **`FAILED` 不等于让用户手动补领**——它是 agent 还未搞定的标志，应继续诊断；唯一例外是 `SESSION_LOCKED`（如实报告，建议改时段）。

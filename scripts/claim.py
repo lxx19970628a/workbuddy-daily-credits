@@ -2,7 +2,7 @@
 
 Usage: python claim.py
 Windows -> claim_gui_final.py (pywin32 + UIA + Windows OCR)
-macOS   -> claim_macos.py (Accessibility UIA + Vision evidence)
+macOS   -> claim_macos.py (pure Accessibility UIA, no screenshots/OCR)
 """
 import os
 import sys
