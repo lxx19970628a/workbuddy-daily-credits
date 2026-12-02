@@ -1,4 +1,4 @@
-"""WorkBuddy 每日积分自动领取 v8.3.0（UI 结构与 OCR 对策见 SKILL.md）。"""
+"""WorkBuddy 每日积分自动领取（Windows，UI 结构与 OCR 对策见 SKILL.md）。"""
 import ctypes
 
 def _set_dpi_aware():
