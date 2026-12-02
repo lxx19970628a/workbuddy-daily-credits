@@ -256,12 +256,24 @@ def log_panel_evidence():
         log("[evidence] NO_CLAIM_TEXT_ON_TREE")
 
 
+def judge(win):
+    """Lock the first carousel card, then read panel state.
+
+    The station popup auto-rotates its cards; the Claim / Claimed-today
+    elements only exist on card 1, so EVERY judgment must re-lock it first —
+    the carousel may have rotated away since the last look.
+    """
+    if select_claim_card(win):
+        time.sleep(0.8)
+    return panel_state()
+
+
 def claim_once(win, before=None):
     """Press Claim, then judge by panel text; fall back to balance delta (T2).
 
     Returns (result, balance_after_or_None).
     """
-    state, btn = panel_state()
+    state, btn = judge(win)
     log(f"[panel] state={state} btn={btn.get('title') if btn else None}")
     if state == "ALREADY_DONE":
         return "ALREADY_DONE", None
@@ -271,7 +283,7 @@ def claim_once(win, before=None):
     if not press(btn["_idx"]):
         return "UNKNOWN", None
     time.sleep(2.5)
-    state2, btn2 = panel_state()
+    state2, btn2 = judge(win)
     log(f"[panel] after state={state2} btn={btn2.get('title') if btn2 else None}")
     log_panel_evidence()
     if state2 == "ALREADY_DONE":
@@ -329,7 +341,7 @@ def main():
         log("RESULT=FAILED reason=NO_STATION path=UIA")
         return 1
 
-    state, btn = panel_state()
+    state, btn = judge(win)
     log(f"[panel] state={state} btn={btn.get('title') if btn else None}")
     if state == "ALREADY_DONE":
         log(f"[T2] after_balance={before}")

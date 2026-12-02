@@ -16,7 +16,7 @@ def main():
     if not m.open_station(win):
         print("[T2] NO_STATION")
         return 1
-    state, btn = m.panel_state()
+    state, btn = m.judge(win)
     print("[balance]", balance)
     print("[panel]", state, btn.get("title") if btn else None)
     print("[T2]", (None, balance))
