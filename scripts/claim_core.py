@@ -5,9 +5,10 @@ KEY_CLAIM = "立即领取"
 KEY_CLAIMS = ("立即领取", "即领取")
 KEY_DONES = ("今日已领", "今日已领取", "今日已签到", "已签到", "已领取")
 
-# macOS client uses English labels in the same positions.
+# macOS client uses English labels in the same positions; keep Chinese words
+# too so a zh-Hans macOS client works unchanged.
 MAC_CLAIMS = KEY_CLAIMS + ("Claim", "Claim now")
-MAC_DONES = KEY_DONES + ("Claimed today",)
+MAC_DONES = KEY_DONES + ("Claimed today", "Claimed", "Already claimed")
 
 
 def norm(s):

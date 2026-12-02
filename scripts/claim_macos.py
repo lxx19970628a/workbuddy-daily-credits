@@ -22,7 +22,7 @@ UI = os.path.join(BASE, "macos_ui")
 LOG = os.path.join(BASE, "claim_run.log")
 DONE_WORDS = MAC_DONES
 CLAIM_WORDS = MAC_CLAIMS
-BALANCE_RE = re.compile(r"Credits\s*Balance\s*([\d,]+(?:\.\d+)?)", re.I)
+BALANCE_RE = re.compile(r"(?:Credits\s*Balance|积分余额)\s*([\d,]+(?:\.\d+)?)", re.I)
 
 # Do NOT open the log at import time: t2_check_macos imports this module and
 # would otherwise truncate claim_run.log before the caller can read it.
@@ -165,11 +165,11 @@ def read_balance(win):
     if not open_account(win):
         return None
     for e in indexed_tree():
-        title = e.get("title") or ""
-        m = BALANCE_RE.search(title)
-        if m and e.get("role") == "AXButton":
-            close_menu()
-            return float(m.group(1).replace(",", ""))
+        for field in ("title", "value"):
+            m = BALANCE_RE.search(e.get(field) or "")
+            if m:
+                close_menu()
+                return float(m.group(1).replace(",", ""))
     close_menu()
     return None
 
@@ -201,7 +201,8 @@ def open_station(win):
         return False
     station = [e for e in indexed_tree()
                if e.get("role") == "AXButton"
-               and (e.get("title") or "").strip().startswith("Buddy Station")]
+               and any(k in (e.get("title") or "").lower()
+                       for k in ("buddy station", "加油站"))]
     if not station:
         log("[station] NO_STATION")
         return False
