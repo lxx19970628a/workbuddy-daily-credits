@@ -12,11 +12,12 @@ def main():
     if not win:
         print("[T2] NO_WINDOW")
         return 1
-    balance = m.read_balance(win)
-    if not m.open_station(win):
+    balance, station = m.menu_probe(win)
+    if station is None or not m.press(station["_idx"]):
         print("[T2] NO_STATION")
         return 1
-    state, btn = m.judge(win)
+    time.sleep(0.8)
+    state, btn, _nodes = m.judge(win)
     print("[balance]", balance)
     print("[panel]", state, btn.get("title") if btn else None)
     print("[T2]", (None, balance))
