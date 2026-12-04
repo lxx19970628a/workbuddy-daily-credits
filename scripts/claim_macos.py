@@ -213,10 +213,28 @@ def open_station(win):
     return True
 
 
+def station_panel_nodes(nodes):
+    """Limit judgment to the Buddy Station popup at the window's lower left.
+
+    The chat transcript also contains words like "Claim" / "Claimed today"
+    (e.g. earlier agent reports), so judging the whole AX tree can mask a
+    live Claim button as ALREADY_DONE. The station popup sits within ~300pt
+    of the window's left edge and ~200pt of its bottom edge.
+    """
+    win = main_window()
+    if not win:
+        return nodes
+    left = win.get("x", 0)
+    bottom = win.get("y", 0) + win.get("h", 0)
+    return [e for e in nodes
+            if left - 10 <= e.get("x", -9999) <= left + 320
+            and bottom - 220 <= e.get("y", -9999) <= bottom + 10]
+
+
 def claim_texts():
-    """All AX text on the tree that matches the claim/done vocabulary."""
+    """AX text inside the station panel matching the claim/done vocabulary."""
     hits = []
-    for e in indexed_tree():
+    for e in station_panel_nodes(indexed_tree()):
         for field in ("title", "value"):
             t = (e.get(field) or "").strip()
             if not t:
@@ -229,8 +247,8 @@ def claim_texts():
 
 
 def panel_state():
-    """Reuse the Windows judge vocabulary via claim_core, on AX node text."""
-    nodes = indexed_tree()
+    """Reuse the Windows judge vocabulary via claim_core, on station-panel text."""
+    nodes = station_panel_nodes(indexed_tree())
     texts, buttons = [], []
     for e in nodes:
         if e.get("role") == "AXButton":

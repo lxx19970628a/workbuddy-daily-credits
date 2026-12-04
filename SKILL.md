@@ -83,7 +83,7 @@ git clone https://github.com/lxx19970628a/workbuddy-daily-credits.git \
 - 统一入口 `scripts/claim.py` 按系统分发；两端共用 `scripts/claim_core.py` 判定词表（Windows 先判 claim，macOS 因 "Claimed today" 含 "Claim" 使用 done_first）。
 - **双语词表**：领取（立即领取 / 即领取 / Claim / Claim now）、已领（今日已领 / 已签到 / Claimed / Already claimed）、余额（积分余额 / Credits Balance）、入口（Buddy加油站 / Buddy Station）。入口与轮播点按控件结构识别，不依赖语言。
 - **轮播卡对策（两端一致）**：积分面板是自动轮播的活动卡弹窗，「领取/已领」只出现在第 1 张卡上，不锁卡会把"转走了"误读成 UNKNOWN。Windows 在判定前与每次点击后用 UIA Invoke 第 1 个轮播点锁卡（`lock_card1`）；macOS 每次判定前重锁第 1 张卡（`judge`）。
-- **数值兜底**：文本证据读不到时，两端都用数值增量判 SUCCESS——Windows：已领天数 +1 / 累计分数 +100；macOS：积分余额增量 ≥90。
+- **数值兜底**：文本证据读不到时，两端都用数值增量判 SUCCESS——Windows：已领天数 +1 / 累计分数 +100；macOS：积分余额增量 ≥90。（注意：macOS 点击后余额可能有数分钟刷新延迟，T1 状态跃迁才是主判据；且判定必须限定在加油站弹层区域内——主聊天区的历史文本含同名「Claim / Claimed today」，全树扫描会把真实按钮掩盖成「已领」。）
 
 ## 二、判定标准（唯一权威）
 
